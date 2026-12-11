@@ -1,0 +1,80 @@
+"use server";
+import { redirect } from "next/navigation";
+import { getDb, createDraft, editDraft, submit, verify, approve, returnOrReject, pause, resume, resolve, withdraw, getItemDetail, ConflictError, ForbiddenError, ValidationFailed } from "@cv/db";
+import { TransitionError } from "@cv/domain";
+import { requireUser } from "@/lib/session";
+import { parseItemForm } from "@/lib/alert-form";
+
+const LABEL: Record<string, string> = {
+  title: "Headline", flashText: "Flash text", description: "Description", subtypeCode: "Subtype", incidentStart: "Incident start", reviewDueAt: "Review due",
+  windows: "Display windows", expectedEnd: "Expected end", "evidence.expiresAt": "Source expiry", "evidence.issuer": "Issuer", "evidence.observedAt": "Published / observed at", evidence: "Evidence", linkedLocationIds: "Locations",
+  expectedEndReason: "Expected end reason", cityId: "City", categoryCode: "Category",
+};
+const msgOf = (e: ValidationFailed) => {
+  const keys = Object.keys(e.fieldErrors).map((k) => k.replace(/\.\d+/g, "").replace(/^details\./, "")).filter((k, i, a) => a.indexOf(k) === i);
+  return `Fill in before submitting: ${keys.map((k) => LABEL[k] ?? k).join(", ")}.`;
+};
+
+/** Create (no id) or update (id + lockVersion) an item from the editor, then optionally send it for verification. */
+export async function saveItem(formData: FormData) {
+  const user = await requireUser();
+  const db = await getDb();
+  const intent = String(formData.get("intent") ?? "draft");
+  const existing = String(formData.get("id") ?? "");
+  const content = parseItemForm(formData);
+  let id = existing, err = "";
+  try {
+    if (existing) await editDraft(db, user, existing, Number(formData.get("lockVersion")), content);
+    else id = (await createDraft(db, user, content)).id;
+  } catch (e) {
+    if (e instanceof ConflictError) err = "Someone else changed this item. Reload and try again.";
+    else if (e instanceof ForbiddenError || e instanceof TransitionError) err = e.message;
+    else if (e instanceof ValidationFailed) err = "Check the form: " + Object.keys(e.fieldErrors).join(", ");
+    else throw e;
+    redirect(existing ? `/city-vibe/items/${existing}/edit?error=${encodeURIComponent(err)}` : `/city-vibe/items/new?error=${encodeURIComponent(err)}`);
+  }
+  if (intent === "submit") {
+    try {
+      const { item } = await getItemDetail(db, user, id);
+      await submit(db, user, id, item.lockVersion);
+    } catch (e) {
+      if (e instanceof ValidationFailed) err = msgOf(e);
+      else if (e instanceof ConflictError || e instanceof ForbiddenError || e instanceof TransitionError) err = e.message;
+      else throw e;
+      redirect(`/city-vibe/items/${id}/edit?error=${encodeURIComponent("Saved as a draft. " + err)}`);
+    }
+  }
+  redirect(`/city-vibe/items/${id}`);
+}
+
+export async function act(formData: FormData) {
+  const user = await requireUser();
+  const id = String(formData.get("id"));
+  const action = String(formData.get("action"));
+  const lock = Number(formData.get("lockVersion"));
+  const reason = String(formData.get("reason") ?? "");
+  const db = await getDb();
+  let msg = "";
+  try {
+    switch (action) {
+      case "submit": await submit(db, user, id, lock); break;
+      case "verify": await verify(db, user, id, { ok: true, verifiedUntil: new Date(Date.now() + Number(formData.get("hours") ?? 6) * 3600_000), note: reason || undefined }); break;
+      case "verify_fail": await verify(db, user, id, { ok: false, note: reason }); break;
+      case "approve": await approve(db, user, id, lock, String(formData.get("revisionId"))); break;
+      case "return": case "reject": await returnOrReject(db, user, id, action, reason); break;
+      case "pause": await pause(db, user, id, lock, reason); break;
+      case "resume": await resume(db, user, id, lock, reason); break;
+      case "resolve": await resolve(db, user, id, lock, reason); break;
+      case "withdraw": await withdraw(db, user, id, lock, reason); break;
+    }
+  } catch (e) {
+    if (e instanceof ValidationFailed) msg = Object.values(e.fieldErrors).flat().join(". ") || "Check the form and try again.";
+    else if (e instanceof ConflictError) msg = "Someone else changed this alert. Reload the page and try again.";
+    else if (e instanceof ForbiddenError || e instanceof TransitionError) msg = e.message;
+    else throw e;
+  }
+  const back = String(formData.get("back") ?? "");
+  const base = back.startsWith("/city-vibe") ? back : `/city-vibe/items/${id}`;
+  redirect(msg ? `${base}${base.includes("?") ? "&" : "?"}error=${encodeURIComponent(msg)}` : base);
+}
+
