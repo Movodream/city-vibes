@@ -2,15 +2,20 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DateTime } from "luxon";
-import { getDb, getBoard, listControls, createControl, liftControl, ValidationFailed, ForbiddenError, NotFoundError, type ControlScope } from "@cv/db";
-import { CATALOG, categoryName } from "@cv/domain";
+import { getDb, getCities, getSettings, listInbox, listControls, createControl, liftControl, ValidationFailed, ForbiddenError, NotFoundError, type ControlScope } from "@cv/db";
+import { categoryName } from "@cv/domain";
+import { loadCategories } from "@/lib/categories";
 import { requireUser } from "@/lib/session";
 import { loadAlertRows, type AlertRow } from "@/lib/alerts";
-import { loadHistory, ACTION_TEXT } from "@/lib/history";
-import { dims } from "@/lib/status";
-import { TZ, cityName, hm, hmz } from "@/lib/format";
-import { Card, ErrorBar, Kpi, PageHead, Tag, Empty } from "@/components/kit";
+import { TZ, cityName, hm } from "@/lib/format";
+import { LuPlus, LuCircleCheck, LuRadio, LuInbox, LuChevronRight, LuFilePen, LuScanSearch, LuBadgeCheck, LuCalendarClock } from "react-icons/lu";
+import { Card, ErrorBar, Tag, Field, FieldGrid } from "@/components/kit";
+import { Pop } from "@/components/pop";
 import { FilterSelect } from "@/components/filters";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import { NativeSelect } from "@/components/ui/native-select";
 
 const dueAt = (r: AlertRow) => (r.shown.reviewDueAt ? new Date(r.shown.reviewDueAt) : null);
 const SCOPES: [ControlScope, string][] = [["CITY", "Whole city"], ["CATEGORY", "One category"], ["GLOBAL", "Everything, every city"]];
@@ -42,161 +47,171 @@ async function lift(fd: FormData) {
   redirect(msg ? `/city-vibe?error=${encodeURIComponent(msg)}` : "/city-vibe");
 }
 
+const firstName = (n: string) => n.trim().split(/\s+/)[0] ?? n;
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
 export default async function Overview({ searchParams }: { searchParams: Promise<{ city?: string; error?: string }> }) {
   const { city = "", error } = await searchParams;
   const user = await requireUser();
   const db = await getDb();
   const now = new Date();
-  const [all, board, hb, controls, failedJobs, pendingJobs, recent] = await Promise.all([
-    loadAlertRows(db, user, now, 200),
-    getBoard(db, user, DateTime.now().setZone(TZ).toFormat("yyyy-LL-dd")),
+  const [all, hb, controls, allCities, categories, settings, found] = await Promise.all([
+    loadAlertRows(db, user, now, 1000, { cityId: city || undefined, open: true }),
     db.collection<{ _id: string; at: Date }>("worker_heartbeat").findOne({ _id: "main" }),
     listControls(db, 20),
-    db.collection("outbox_events").countDocuments({ state: "failed" }),
-    db.collection("outbox_events").countDocuments({ state: "pending" }),
-    loadHistory(db, user, { limit: 6 }),
+    getCities(db),
+    loadCategories(db),
+    getSettings(db),
+    listInbox(db, { id: user.id, role: user.role, cityIds: user.cityIds }, { state: "NEW", limit: 40 }),
   ]);
-  const scoped = all.filter((r) => !city || r.item.cityId === city);
+  const myCities = allCities.filter((c) => user.role === "SUPER_ADMIN" || user.cityIds.length === 0 || user.cityIds.includes(c.code));
+  const picked = myCities.find((c) => c.code === city);
+  const scoped = all.filter((r) => !picked || r.item.cityId === picked.code);
   const open = scoped.filter((r) => r.status.group !== "other");
   const live = scoped.filter((r) => r.status.group === "live");
-  const scheduled = scoped.filter((r) => dims(r.item, r.draft, r.status, now).publication.label === "Scheduled");
-  const inReview = scoped.filter((r) => r.status.group === "verify" || r.status.group === "approve");
-  const soon = open.filter((r) => { const d = dueAt(r); return d && d > now && d.getTime() - now.getTime() <= 45 * 60_000; });
+  const soon = open.filter((r) => { const d = dueAt(r); return d && d > now && d.getTime() - now.getTime() <= settings.dueSoonMinutes * 60_000; });
   const stale = scoped.filter((r) => r.status.key === "stale");
-  const done = board.filter((b) => b.done).length;
 
-  const queue = [...open].sort((a, b) => (dueAt(a)?.getTime() ?? Infinity) - (dueAt(b)?.getTime() ?? Infinity)).slice(0, 6);
+  const reviewWork = user.role === "RESEARCHER" ? [] : scoped.filter((r) => r.status.group === "verify" || r.status.group === "approve").map((r) => ({ r, tag: r.status.group === "verify" ? ["Verify", "blue"] : ["Approve", "purple"] }) as const);
   const attention = [
     ...scoped.filter((r) => r.status.group === "attention").map((r) => ({ r, tag: r.status.key === "failed" ? ["Failed", "red"] : ["Needs action", "red"] }) as const),
     ...soon.map((r) => ({ r, tag: ["Due soon", "orange"] }) as const),
-  ].filter((x, i, a) => a.findIndex((y) => y.r.item.publicId === x.r.item.publicId) === i).slice(0, 5);
+    ...stale.map((r) => ({ r, tag: ["Re-verify", "orange"] }) as const),
+    ...reviewWork,
+  ].filter((x, i, a) => a.findIndex((y) => y.r.item.publicId === x.r.item.publicId) === i);
+  // The same warning can arrive more than once: show it once with a count.
+  const groupKey = (r: AlertRow) => `${r.item.cityId}|${r.status.key}|${String(r.shown.title ?? "")}`;
+  const needs = attention.filter((x, i, a) => a.findIndex((y) => groupKey(y.r) === groupKey(x.r)).valueOf() === i).map((x) => ({ ...x, n: attention.filter((y) => groupKey(y.r) === groupKey(x.r)).length }));
 
   const workerAge = hb ? Math.round((now.getTime() - hb.at.getTime()) / 1000) : null;
   const workerOk = workerAge !== null && workerAge < 120;
-  const failures = board.reduce((n, b) => n + (b.log?.checks ?? []).filter((c) => c.result === "SOURCE_UNAVAILABLE").length, 0);
-  const cities = [...new Set(all.map((r) => r.item.cityId))];
   const active = controls.filter((c) => !c.liftedAt);
   const canControl = user.role === "SUPER_ADMIN" || user.role === "CITY_MANAGER";
+  const canCreate = ["RESEARCHER", "SUPER_ADMIN"].includes(user.role);
   const label = (c: (typeof controls)[number]) => c.scope === "GLOBAL" ? "Everything, every city" : c.scope === "CITY" ? `All of ${cityName(c.cityId!)}` : `${categoryName(c.categoryCode!)}${c.cityId ? ` in ${cityName(c.cityId)}` : ", every city"}`;
 
+  const endOf = (r: AlertRow) => { const w = r.shown.windows ?? []; return w.length ? new Date(Math.max(...w.map((x) => new Date(x.end).getTime()))) : null; };
+  const liveNow = live.map((r) => ({ r, end: endOf(r) })).sort((x, y) => (x.end?.getTime() ?? Infinity) - (y.end?.getTime() ?? Infinity));
+  const newFound = found.rows.filter((r) => !picked || r.cityId === picked.code);
+  const bare = picked ? [] : myCities.filter((c) => !all.some((r) => r.item.cityId === c.code && r.status.group === "live"));
+  const pipeline: [string, number, string, string, React.ElementType][] = [
+    ["Drafts", scoped.filter((r) => r.status.key === "draft").length, "/city-vibe/items", "bg-slate-100 text-slate-600", LuFilePen],
+    ["Waiting for verification", scoped.filter((r) => r.status.key === "verify").length, "/city-vibe/review", "bg-sky-100 text-sky-700", LuScanSearch],
+    ["Ready to approve", scoped.filter((r) => r.status.key === "ready").length, "/city-vibe/review", "bg-violet-100 text-violet-700", LuBadgeCheck],
+    ["Scheduled", scoped.filter((r) => r.status.group === "scheduled").length, "/city-vibe/items", "bg-pink-100 text-pink-700", LuCalendarClock],
+    ["Live now", live.length, "/city-vibe/items", "bg-emerald-100 text-emerald-700", LuRadio],
+  ];
+  const until = (d: Date | null) => !d ? "" : DateTime.fromJSDate(d).setZone(TZ).toFormat(DateTime.fromJSDate(d).hasSame(DateTime.fromJSDate(now), "day") ? "'today' h:mm a" : "d LLL, h:mm a");
+
+  const hour = DateTime.now().setZone(TZ).hour;
+  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+
+  const withdrawForm = (
+    <form action={withdraw}>
+      <FieldGrid>
+        <Field label="What to withdraw"><NativeSelect name="scope" defaultValue="CITY">{SCOPES.filter(([s]) => user.role === "SUPER_ADMIN" || s === "CITY").map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect></Field>
+        <Field label="City"><NativeSelect name="cityId" defaultValue={city || (user.cityIds.length === 1 ? user.cityIds[0] : "")}><option value="">Choose a city…</option>{myCities.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</NativeSelect></Field>
+        {user.role === "SUPER_ADMIN" && <Field label="Category (only for “One category”)"><NativeSelect name="categoryCode" defaultValue="">{[["", "—"] as [string, string], ...categories.filter((c) => c.active).map((c) => [c.code, c.name] as [string, string])].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</NativeSelect></Field>}
+        <Field label="Reason (saved on record)" full><Input name="reason" required minLength={5} placeholder="Why is this being withdrawn?" /></Field>
+        <div className="flex justify-end sm:col-span-2"><Button variant="destructive">Withdraw from app now</Button></div>
+      </FieldGrid>
+    </form>
+  );
+
   return (
-    <>
-      <PageHead title="City intelligence overview"
-        actions={<>
-          <FilterSelect name="city" value={city} label="City" options={[["", "All cities"], ...cities.map((c) => [c, cityName(c)] as [string, string])]} />
-          {["RESEARCHER", "SUPER_ADMIN"].includes(user.role) ? <Button asChild variant="default"><Link href="/city-vibe/items/new">+ Create item</Link></Button> : null}
-        </>} />
+    <div className="grid gap-5">
       <ErrorBar>{error}</ErrorBar>
       {active.length > 0 && (
-        <div className="notice red" style={{ marginBottom: 16 }}>
-          <strong>Content is being withdrawn from the app:</strong> {active.map(label).join(" · ")}. Lift it under Emergency controls below.
-        </div>
+        <Alert variant="destructive" className="border-rose-300 bg-rose-50">
+          <AlertDescription className="block text-rose-800">
+            <p className="mb-2"><strong>Content is being withdrawn from the customer app.</strong></p>
+            {active.map((c) => (
+              <div key={String(c._id)} className="flex flex-wrap items-center justify-between gap-2 border-t border-rose-200 py-2 first:border-t-0">
+                <span className="min-w-0 text-sm"><strong>{label(c)}</strong> · {c.reason} <span className="text-rose-700/80">({c.createdByName}, {hm(c.createdAt)})</span></span>
+                {canControl && <Pop label="Lift" title="Lift this withdrawal?" description={label(c)} variant="outline">
+                  <form action={lift} className="grid gap-3"><input type="hidden" name="id" value={String(c._id)} /><Field label="Reason to lift"><Input name="reason" required minLength={5} placeholder="Why is it safe to show again?" /></Field><div className="flex justify-end"><Button variant="default">Lift withdrawal</Button></div></form>
+                </Pop>}
+              </div>))}
+          </AlertDescription>
+        </Alert>
+      )}
+      {!workerOk && (
+        <Alert className="border-amber-200 bg-amber-50">
+          <AlertDescription className="block text-amber-900">
+            <p><strong>Automatic updates are paused.</strong> Scheduled alerts will not go live or expire until the background worker is started. Official warnings are still checked while people use this app.
+              {user.role === "SUPER_ADMIN" ? <> On the server, run <code className="rounded bg-amber-100 px-1">npm run worker</code>.</> : " Ask your administrator to start it."}</p>
+          </AlertDescription>
+        </Alert>
       )}
 
-      <div className="grid kpis">
-        <Kpi label="Live now" value={live.length} icon="monitoring" tone="green" />
-        <Kpi label="Scheduled" value={scheduled.length} icon="schedule" />
-        <Kpi label="In review" value={inReview.length} icon="review" tone="purple" />
-        <Kpi label="Needs attention" value={attention.length + stale.length} icon="alert" tone="orange" />
-      </div>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-sm font-semibold text-muted-foreground">{DateTime.now().setZone(TZ).toFormat("cccc, d LLLL")}</p>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{greeting}, {firstName(user.name)}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{live.length ? <><b className="text-emerald-700">{plural(live.length, "alert")} live</b>{needs.length ? ", " : "."}</> : "Nothing is live right now"}{needs.length ? <>{live.length ? "" : ", "}<b className="text-foreground">{plural(attention.length, "alert")} need{attention.length === 1 ? "s" : ""} you</b>.</> : live.length ? "" : "."}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <FilterSelect name="city" value={city} label="City" options={[["", "All cities"], ...myCities.map((c) => [c.code, c.name] as [string, string])]} />
+          {canCreate && <Button asChild variant="default"><Link href="/city-vibe/items/new"><LuPlus /> New alert</Link></Button>}
+          {canControl && <Pop label="Emergency stop" title="Withdraw content from the app" description="Hides it from customers immediately. Every action is recorded with its reason." danger triggerSize="default">{withdrawForm}</Pop>}
+        </div>
+      </header>
 
-      <Card title="All categories" action={<Button asChild variant="outline" size="sm"><Link href="/city-vibe/items">All city items</Link></Button>}>
-        <div className="catgrid compact">
-          {CATALOG.map((c) => {
-            const rows = scoped.filter((r) => r.item.categoryCode === c.code);
-            const n = (f: (r: AlertRow) => boolean) => rows.filter(f).length;
-            return (
-              <Link key={c.code} href={`/city-vibe/items?cat=${c.code}`} className="catcard">
-                <strong>{c.name}</strong>
-                <span className="catstats">
-                  <b className="g">{n((r) => r.status.group === "live")}</b> live · <b>{n((r) => dims(r.item, r.draft, r.status, now).publication.label === "Scheduled")}</b> scheduled · <b className="p">{n((r) => r.status.group === "verify" || r.status.group === "approve")}</b> in review
-                </span>
+      <section aria-label="Where alerts stand" className="overflow-hidden rounded-2xl border bg-white shadow-[0_12px_40px_-24px_rgba(124,92,255,.35)]">
+        <div className="flex items-baseline justify-between gap-3 px-5 pt-4"><h2 className="text-base font-bold">Where alerts stand</h2><p className="text-xs text-muted-foreground">{picked ? picked.name : "All your cities"} · first draft to live</p></div>
+        <ol className="mt-3 grid grid-cols-2 sm:grid-cols-5">
+          {pipeline.map(([label, n, href, tint, Ico], i) => (
+            <li key={label} className={cn("relative border-t sm:border-l first:sm:border-l-0 [&:nth-child(2n)]:border-l sm:[&:nth-child(2n)]:border-l", i === 4 && "col-span-2 sm:col-span-1 border-l-0 sm:border-l", i === 4 && n > 0 && "bg-gradient-to-br from-emerald-50 to-white")}>
+              <Link href={city && href.endsWith("items") ? `${href}?city=${city}` : href} className="group flex items-center gap-3.5 p-4 transition-colors hover:bg-muted/40 sm:p-5">
+                <span className={cn("grid size-11 shrink-0 place-items-center rounded-xl [&_svg]:size-5", tint)}><Ico /></span>
+                <span className="min-w-0"><span className="block text-3xl font-extrabold leading-none tabular-nums tracking-tight">{n}</span><span className="mt-1 block text-xs font-semibold leading-tight text-muted-foreground">{label}</span></span>
               </Link>
-            );
-          })}
-        </div>
-      </Card>
-      <div className="spacer" />
+              {i < 4 && <LuChevronRight aria-hidden className="absolute -right-2.5 top-1/2 z-10 hidden size-5 -translate-y-1/2 rounded-full border bg-white p-0.5 text-muted-foreground sm:block" />}
+            </li>))}
+        </ol>
+      </section>
 
-      <div className="grid split">
-        <div className="stack">
-          <Card title="Operational queue" action={<Button asChild variant="outline" size="sm"><Link href="/city-vibe/items">All items →</Link></Button>}>
-            {queue.length === 0 ? <Empty title="Nothing in the queue" /> : (
-              <div className="tablewrap overviewcompact"><table>
-                <thead><tr><th>Item / category</th><th>City</th><th>Severity</th><th>Publication</th><th>Review due</th></tr></thead>
-                <tbody>{queue.map((r) => { const d = dims(r.item, r.draft, r.status, now); return (
-                  <tr key={String(r.item._id)}>
-                    <td><Link className="tablelink" href={`/city-vibe/items/${r.item._id}`}>{String(r.shown.title ?? "Untitled draft")}</Link><div className="tiny">{r.item.publicId} · {categoryName(r.item.categoryCode)}</div></td>
-                    <td>{cityName(r.item.cityId)}</td><td><Tag tone={d.severity.tone}>{d.severity.label}</Tag></td>
-                    <td><Tag tone={d.publication.tone}>{d.publication.label}</Tag></td><td>{dueAt(r) ? hmz(dueAt(r)) : "—"}</td>
-                  </tr>); })}</tbody>
-              </table></div>
-            )}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-stretch gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <Card className="h-full" title="Live in the customer app" description={liveNow.length ? "What people see right now, ending soonest first." : undefined} action={<Button asChild variant="outline" size="sm"><Link href="/city-vibe/customer">Preview app</Link></Button>}>
+          {liveNow.length === 0 ? (
+            <div className="grid place-items-center gap-4 px-4 py-10 text-center lg:min-h-[20rem]">
+              <span className="relative grid size-20 place-items-center" aria-hidden><span className="absolute inset-0 rounded-full border border-brand-purple/20" /><span className="absolute inset-3 rounded-full border border-brand-purple/30" /><span className="grid size-10 place-items-center rounded-full bg-brand-gradient text-white [&_svg]:size-5"><LuRadio /></span></span>
+              <div className="max-w-sm"><p className="text-lg font-bold">Nothing is live{picked ? ` in ${picked.name}` : ""}</p><p className="mt-1 text-sm text-muted-foreground">Alerts show here while customers can see them. {pipeline[2]![1] > 0 ? "There is one ready for you to approve." : "Create an alert or review the ones waiting."}</p></div>
+              <div className="flex flex-wrap justify-center gap-2.5">{canCreate && <Button asChild variant="default"><Link href="/city-vibe/items/new"><LuPlus /> New alert</Link></Button>}<Button asChild variant="outline"><Link href="/city-vibe/review">Open review queue</Link></Button></div>
+            </div>
+          ) : liveNow.slice(0, 8).map(({ r, end }) => (
+            <Link key={r.item.publicId} href={`/city-vibe/items/${r.item._id}`} className="-mx-2 flex items-center justify-between gap-3 rounded-xl border-b px-2 py-3 transition-colors last:border-b-0 hover:bg-muted/50">
+              <div className="min-w-0"><p className="truncate font-semibold">{String(r.shown.title ?? "Untitled")}</p><p className="text-xs text-muted-foreground">{cityName(r.item.cityId)} · {categoryName(r.item.categoryCode)}</p></div>
+              {end && <span className="shrink-0 text-right text-xs text-muted-foreground">until<br /><b className="text-foreground">{until(end)}</b></span>}
+            </Link>))}
+          {liveNow.length > 8 && <p className="pt-3 text-sm"><Link href="/city-vibe/items" className="font-semibold text-sky-700 hover:underline">See all {liveNow.length} live alerts</Link></p>}
+          {bare.length > 0 && liveNow.length > 0 && <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">Nothing live in: {bare.map((c) => c.name).join(", ")}.</p>}
+        </Card>
+
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+          <Card title="Needs you" description={attention.length ? `${plural(attention.length, "alert")} waiting` : undefined} action={<Button asChild variant="outline" size="sm"><Link href="/city-vibe/review">Review queue</Link></Button>}>
+            {needs.length === 0 ? (
+              <div className="flex items-center gap-3 rounded-xl bg-emerald-50 p-4 text-emerald-900"><LuCircleCheck className="size-6 shrink-0" /><div><p className="font-semibold">All clear</p><p className="text-sm">Nothing is overdue, failed or waiting for you.</p></div></div>
+            ) : needs.slice(0, 5).map(({ r, tag, n }) => (
+              <Link key={r.item.publicId} href={`/city-vibe/items/${r.item._id}`} className="-mx-2 flex items-center justify-between gap-3 rounded-xl border-b px-2 py-3 transition-colors last:border-b-0 hover:bg-muted/50">
+                <div className="min-w-0"><p className="flex items-center gap-1.5 font-semibold"><span className="truncate">{String(r.shown.title ?? "Untitled draft")}</span>{n > 1 && <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-xs font-semibold text-muted-foreground">×{n}</span>}</p><p className="text-xs text-muted-foreground">{cityName(r.item.cityId)} · {r.status.label}{dueAt(r) ? ` · check by ${hm(dueAt(r)!)}` : ""}</p></div>
+                <span className="shrink-0"><Tag tone={tag[1] as "red" | "orange" | "blue" | "purple"}>{tag[0]}</Tag></span>
+              </Link>))}
+            {needs.length > 5 && <p className="pt-3 text-sm"><Link href="/city-vibe/review" className="font-semibold text-sky-700 hover:underline">{needs.length - 5} more in the review queue</Link></p>}
           </Card>
 
-          <Card title="Recent activity" action={<Button asChild variant="outline" size="sm"><Link href="/city-vibe/history">Full history</Link></Button>}>
-            {recent.rows.length === 0 ? <Empty title="No activity yet" /> : recent.rows.map((h) => (
-              <div className="lineitem" key={h.id}>
-                <div><Link href={`/city-vibe/items/${h.itemId}`}><strong>{h.title || h.publicId}</strong></Link><div className="tiny">{ACTION_TEXT[h.action] ?? h.action} · {h.actor}</div></div>
-                <span className="tiny">{hm(h.at)}</span>
-              </div>
-            ))}
-          </Card>
-
-          {canControl && (
-            <Card title="Emergency controls">
-              <form action={withdraw} className="fieldgrid">
-                <label>What to withdraw
-                  <select name="scope" defaultValue="CITY">{SCOPES.filter(([s]) => user.role === "SUPER_ADMIN" || s === "CITY").map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-                </label>
-                <label>City
-                  <select name="cityId" defaultValue={city || (user.cityIds[0] ?? cities[0] ?? "AMR")}>{[...new Set([...cities, ...user.cityIds, "AMR"])].map((c) => <option key={c} value={c}>{cityName(c)}</option>)}</select>
-                </label>
-                {user.role === "SUPER_ADMIN" && (
-                  <label>Category (for “One category”)
-                    <select name="categoryCode" defaultValue="">{[["", "—"] as [string, string], ...CATALOG.map((c) => [c.code, c.name] as [string, string])].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-                  </label>
-                )}
-                <label className="full">Reason (kept on record)<input name="reason" required minLength={5} placeholder="Why is this being withdrawn?" /></label>
-                <div className="full"><Button variant="destructive">Withdraw from app now</Button></div>
-              </form>
-              {controls.length > 0 && <div className="sep" />}
-              {controls.map((c) => (
-                <div className="lineitem" key={String(c._id)}>
-                  <div>
-                    <strong>{label(c)}</strong>
-                    <div className="tiny">{c.reason} · {c.createdByName}, {hm(c.createdAt)}{c.liftedAt ? ` · lifted by ${c.liftedByName} (${c.liftReason})` : ""}</div>
-                  </div>
-                  {c.liftedAt ? <Tag>Lifted</Tag> : (
-                    <form action={lift} className="row"><input type="hidden" name="id" value={String(c._id)} /><input name="reason" required minLength={5} placeholder="Reason to lift" /><Button variant="outline" size="sm">Lift</Button></form>
-                  )}
-                </div>
-              ))}
-            </Card>
-          )}
-        </div>
-
-        <div className="stack">
-          <Card title="Needs attention">
-            {attention.length === 0 ? <p className="sub">Nothing needs attention right now.</p> : attention.map(({ r, tag }) => (
-              <div className="lineitem" key={r.item.publicId}>
-                <div><Link href={`/city-vibe/items/${r.item._id}`}><strong>{String(r.shown.title ?? "Untitled draft")}</strong></Link><div className="tiny">{r.status.label}{dueAt(r) ? ` · Due ${hm(dueAt(r))}` : ""}</div></div>
-                <Tag tone={tag[1] as "red" | "orange"}>{tag[0]}</Tag>
-              </div>
-            ))}
-            <div style={{ marginTop: 14 }}><Button asChild variant="outline" size="sm"><Link href="/city-vibe/review">Open review queue</Link></Button></div>
-          </Card>
-          <Card title="System health">
-            <div className="lineitem"><span>Background worker</span><Tag tone={workerOk ? "green" : "red"}>{workerOk ? "Healthy" : hb ? "Stalled" : "Not running"}</Tag></div>
-            <div className="lineitem"><span>Worker lag</span><strong>{workerAge === null ? "—" : `${workerAge} s`}</strong></div>
-            <div className="lineitem"><span>Queued jobs</span><strong>{pendingJobs}</strong></div>
-            <div className="lineitem"><span>Failed jobs</span><strong style={failedJobs ? { color: "var(--red)" } : undefined}>{failedJobs}</strong></div>
-            <div className="lineitem"><span>Source failures today</span><strong>{failures}</strong></div>
-            <div className="lineitem"><span>Monitoring completed</span><strong>{board.length ? `${done} / ${board.length}` : "—"}</strong></div>
-            <div className="lineitem"><span>Need re-verification</span><strong>{stale.length}</strong></div>
+          <Card title="New official warnings" description={newFound.length ? "Found automatically. Turn one into a draft or dismiss it." : undefined} action={<Button asChild variant="outline" size="sm"><Link href="/city-vibe/inbox">Open inbox</Link></Button>}>
+            {newFound.length === 0 ? (
+              <div className="flex items-center gap-3 rounded-xl bg-muted/50 p-4 text-muted-foreground"><LuInbox className="size-6 shrink-0" /><p className="text-sm">No new warnings. Official sources are checked every few minutes.</p></div>
+            ) : newFound.slice(0, 4).map((r) => (
+              <Link key={String(r._id)} href="/city-vibe/inbox" className="-mx-2 flex items-center justify-between gap-3 rounded-xl border-b px-2 py-3 transition-colors last:border-b-0 hover:bg-muted/50">
+                <div className="min-w-0"><p className="truncate font-semibold">{r.cap.event}</p><p className="text-xs text-muted-foreground">{cityName(r.cityId)} · {r.sourceName}</p></div>
+                <span className="shrink-0"><Tag tone="orange">{r.cap.severity}</Tag></span>
+              </Link>))}
+            {newFound.length > 4 && <p className="pt-3 text-sm"><Link href="/city-vibe/inbox" className="font-semibold text-sky-700 hover:underline">{newFound.length - 4} more in the inbox</Link></p>}
           </Card>
         </div>
       </div>
-    </>
+    </div>
   );
 }

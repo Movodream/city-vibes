@@ -1,26 +1,31 @@
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { ObjectId } from "mongodb";
-import { can, isHighRisk, categoryName, CATALOG, type Action, type RevisionContent } from "@cv/domain";
-import { getDb, getItemDetail, getPolicy } from "@cv/db";
+import { can, isHighRisk, categoryName, type Action, type RevisionContent } from "@cv/domain";
+import { getDb, getPolicy } from "@cv/db";
 import { requireUser } from "@/lib/session";
+import { loadItemOrNotFound } from "@/lib/alerts";
 import { statusOf, dims } from "@/lib/status";
 import { ACTION_TEXT } from "@/lib/history";
 import { cityName, hm, hmz, upper } from "@/lib/format";
-import { Card, ErrorBar, Tag } from "@/components/kit";
-import { DETAIL_FIELDS, detailText, subtypeCode } from "@/lib/item-fields";
+import { Card, Empty, ErrorBar, Field, PageHead, Row, Tag } from "@/components/kit";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/utils";
+import { detailText, subtypeCode } from "@/lib/item-fields";
+import { loadCategories } from "@/lib/categories";
 import { Direct } from "@/components/reason";
 import { WithReason } from "@/components/reason-popover";
 import { PulseCard, pulseFrom } from "@/components/pulse";
-
-const Row = ({ k, children }: { k: string; children: React.ReactNode }) => <div><dt>{k}</dt><dd>{children}</dd></div>;
+import { Pop } from "@/components/pop";
+import { deleteDraft } from "../actions";
 
 export default async function ItemDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   const { id } = await params;
   const { error } = await searchParams;
   const user = await requireUser();
   const db = await getDb();
-  const { item, revisions, history } = await getItemDetail(db, user, id);
+  const { item, revisions, history } = await loadItemOrNotFound(db, user, id);
   const draft = revisions.find((r) => r._id.equals(item.draftRevisionId))!;
   const published = item.publishedRevisionId ? revisions.find((r) => r._id.equals(item.publishedRevisionId!)) : undefined;
   const now = new Date();
@@ -28,8 +33,9 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
   const d = dims(item, draft, status, now);
   const c = (published ?? draft).content as unknown as RevisionContent;
   const details = ((c as unknown as { details?: Record<string, unknown> }).details ?? {});
-  const fields = DETAIL_FIELDS[item.categoryCode] ?? [];
-  const subtypeName = CATALOG.find((x) => x.code === item.categoryCode)?.subtypes.find((n) => subtypeCode(n) === c.subtypeCode);
+  const categories = await loadCategories(db);
+  const fields = categories.find((x) => x.code === item.categoryCode)?.fields ?? [];
+  const subtypeName = categories.find((x) => x.code === item.categoryCode)?.subtypes.find((n) => subtypeCode(n) === c.subtypeCode);
   const proposed = draft.content as unknown as RevisionContent;
   const hasPending = Boolean(published && !draft._id.equals(published._id));
   const lc = item.liveControl, lock = item.lockVersion;
@@ -44,118 +50,123 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
   const canEdit = ["RESEARCHER", "SUPER_ADMIN"].includes(user.role) && draft.approvalState !== "REVIEW" && !(published && draft.approvalState === "APPROVED");
   const live = published && !lc.withdrawn && lc.incidentStatus !== "RESOLVED" && lc.incidentStatus !== "CANCELLED";
 
-  // Workflow steps for whoever is looking at the page (verify / approve / return / reject).
+  // The four-step journey every alert follows, so a newcomer always knows where this one is.
+  const step = published ? 3 : draft.approvalState === "REVIEW" ? (draft.verification.state === "VERIFIED" ? 2 : 1) : 0;
+  const guidance = draft.approvalState === "REJECTED" ? "This alert was rejected and will not be shown."
+    : published ? (live ? "Approved and showing to customers." : "Approved. It shows to customers during its display windows.")
+    : draft.approvalState === "REVIEW" ? (draft.verification.state === "VERIFIED" ? "The source is confirmed. A different person now approves it." : "A verifier must confirm the source is accurate first.")
+    : draft.approvalState === "RETURNED" ? "Sent back for changes. Update it and submit again." : "Still a draft. Submit it when the details and source are complete.";
+
   const flow: React.ReactNode[] = [];
   if (allow("submit") && ["DRAFT", "RETURNED"].includes(draft.approvalState)) flow.push(<Direct key="s" id={id} lock={lock} action="submit" label="Submit for verification" primary />);
   if (draft.approvalState === "REVIEW" && allow("verify") && draft.verification.state !== "VERIFIED") {
-    flow.push(<Direct key="v" id={id} lock={lock} action="verify" label="Verify evidence" primary>
-      <label>Confirmed accurate for (hours)<input name="hours" type="number" min={1} defaultValue={6} /></label></Direct>);
-    flow.push(<WithReason key="vf" id={id} lock={lock} action="verify_fail" label="Evidence doesn’t check out" confirm="Mark as failed" />);
+    flow.push(<Direct key="v" id={id} lock={lock} action="verify" label="Source is accurate" primary>
+      <Field label="Valid for (hours)" hint="After this time the alert hides until someone checks it again."><Input name="hours" type="number" min={1} defaultValue={6} /></Field></Direct>);
+    flow.push(<WithReason key="vf" id={id} lock={lock} action="verify_fail" label="Source is not accurate" confirm="Mark as not accurate" />);
   }
   if (draft.approvalState === "REVIEW" && allow("approve")) {
     const blocked = highRisk && isMaker;
-    flow.push(<div key="a" style={{ display: "grid", gap: 6 }}>
-      <Direct id={id} lock={lock} action="approve" label="Approve exact revision" revisionId={String(draft._id)} primary disabled={blocked || draft.verification.state !== "VERIFIED"} />
-      {blocked && <p className="tiny" style={{ color: "var(--orange)" }}>High risk: a different person has to approve it.</p>}
+    const unverified = draft.verification.state !== "VERIFIED";
+    flow.push(<div key="a" className="grid gap-1.5">
+      <Direct id={id} lock={lock} action="approve" label="Approve and schedule" revisionId={String(draft._id)} primary disabled={blocked || unverified} />
+      {blocked ? <p className="text-xs text-amber-700">This is a high-risk alert, so a different person has to approve it.</p>
+        : unverified ? <p className="text-xs text-muted-foreground">Available after a verifier confirms the source.</p> : null}
     </div>);
   }
-  if (draft.approvalState === "REVIEW" && allow("return")) flow.push(<WithReason key="r" id={id} lock={lock} action="return" label="Return for changes" confirm="Return to researcher" />);
-  if (draft.approvalState === "REVIEW" && allow("reject")) flow.push(<WithReason key="j" id={id} lock={lock} action="reject" label="Reject" confirm="Reject item" danger />);
+  if (draft.approvalState === "REVIEW" && allow("return")) flow.push(<WithReason key="r" id={id} lock={lock} action="return" label="Send back for changes" confirm="Send back" />);
+  if (draft.approvalState === "REVIEW" && allow("reject")) flow.push(<WithReason key="j" id={id} lock={lock} action="reject" label="Reject" confirm="Reject alert" danger />);
 
-  const diff = (a?: string, b?: string) => (a !== b ? <span className="highlight">{b || "—"}</span> : (b || "—"));
+  const diff = (a?: string, b?: string) => (a !== b ? <mark className="rounded bg-amber-100 px-1">{b || "—"}</mark> : (b || "—"));
+  const STEPS = ["Draft", "Verify", "Approve", "Live"];
 
   return (
     <>
-      <div className="pagehead">
-        <div>
-          <h1>{String(c.title ?? "Untitled draft")}</h1>
-          <p className="muted">{cityName(item.cityId)} · {categoryName(item.categoryCode)} · Revision {(published ?? draft).revisionNo}</p>
-        </div>
-        <div className="row" style={{ alignItems: "flex-start" }}>
+      <PageHead title={String(c.title ?? "Untitled draft")} description={`${cityName(item.cityId)} · ${categoryName(item.categoryCode)} · version ${(published ?? draft).revisionNo}`}
+        actions={<>
           {canEdit && <Button asChild variant="outline"><Link href={`/city-vibe/items/${id}/edit`}>Edit</Link></Button>}
-          {live && !lc.paused && allow("pause") && <WithReason id={id} lock={lock} action="pause" label="Pause" confirm="Pause now" danger align="right" />}
-          {live && lc.paused && allow("resume") && <WithReason id={id} lock={lock} action="resume" label="Resume" confirm="Resume now" align="right" />}
-          {live && allow("resolve") && <WithReason id={id} lock={lock} action="resolve" label="Resolve" confirm="Mark resolved" danger align="right" />}
-          {live && allow("withdraw") && <WithReason id={id} lock={lock} action="withdraw" label="Withdraw" confirm="Withdraw now" danger align="right" />}
-        </div>
-      </div>
+          {canEdit && !published && draft.approvalState === "DRAFT" && (
+            <Pop label="Delete" danger>
+              <form action={deleteDraft} className="grid gap-3"><input type="hidden" name="id" value={id} />
+                <p className="text-sm"><strong>Delete this draft?</strong> It was never sent for review, so it is removed completely. This can’t be undone.</p>
+                <Button variant="destructive">Yes, delete it</Button></form>
+            </Pop>)}
+          {live && !lc.paused && allow("pause") && <WithReason id={id} lock={lock} action="pause" label="Pause" confirm="Pause now" danger />}
+          {live && lc.paused && allow("resume") && <WithReason id={id} lock={lock} action="resume" label="Resume" confirm="Resume now" />}
+          {live && allow("resolve") && <WithReason id={id} lock={lock} action="resolve" label="Mark resolved" confirm="Mark resolved" danger />}
+          {live && allow("withdraw") && <WithReason id={id} lock={lock} action="withdraw" label="Withdraw" confirm="Withdraw now" danger />}
+        </>} />
       <ErrorBar>{error}</ErrorBar>
 
-      <div className="statusgrid" style={{ marginBottom: 16 }}>
-        {([["Approval", d.approval], ["Verification", d.verification], ["Incident", d.incident], ["Publication", d.publication]] as const).map(([k, x]) => (
-          <div className="statusbox" key={k}><div className="tiny">{k}</div><div style={{ marginTop: 6 }}><Tag tone={x.tone}>{x.label}</Tag></div></div>
-        ))}
-      </div>
+      <Card className="mb-4">
+        <ol className="flex flex-wrap items-center gap-x-2 gap-y-2" aria-label="Progress">
+          {STEPS.map((l, n) => (
+            <li key={l} className="flex items-center gap-2" aria-current={n === step ? "step" : undefined}>
+              <span className={cn("grid size-6 place-items-center rounded-full text-xs font-bold", n < step ? "bg-success text-white" : n === step ? "bg-brand-gradient text-white" : "bg-slate-100 text-slate-500")}>{n < step ? "✓" : n + 1}</span>
+              <span className={cn("text-sm font-semibold", n > step && "text-muted-foreground")}>{l}</span>
+              {n < STEPS.length - 1 && <span className="mx-1 hidden h-px w-8 bg-border sm:block" />}
+            </li>
+          ))}
+        </ol>
+        <p className="mt-2 text-sm text-muted-foreground">{guidance}</p>
+      </Card>
 
-      <div className="grid split">
-        <div className="stack">
-          <Card title="Record content">
-            <dl className="dl">
-              <Row k="Severity / priority"><Tag tone={d.severity.tone}>{d.severity.label}</Tag> <Tag tone="blue">{String(c.priority ?? "—")}</Tag></Row>
-              <Row k="Category">{categoryName(item.categoryCode)}{subtypeName ? ` · ${subtypeName}` : ""}</Row>
-              <Row k="Location">{c.linkedLocationIds?.length ? c.linkedLocationIds.join(", ") : upper(c.scope)}</Row>
-            </dl>
-            <div className="block"><strong>Flash text</strong><p>{c.flashText}</p></div>
-            <div className="block"><strong>Description</strong><p>{c.description}</p></div>
-            {c.actionText && <div className="block"><strong>Traveller guidance</strong><p>{c.actionText}</p></div>}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(280px,1fr)]">
+        <div className="grid content-start gap-4">
+          <Card title="What customers will read">
+            <div className="mb-2 flex flex-wrap items-center gap-2"><Tag tone={d.severity.tone}>{d.severity.label}</Tag><Tag tone="blue">{String(c.priority ?? "—")}</Tag><span className="text-xs text-muted-foreground">{categoryName(item.categoryCode)}{subtypeName ? ` · ${subtypeName}` : ""} · {c.linkedLocationIds?.length ? c.linkedLocationIds.join(", ") : upper(c.scope)}</span></div>
+            <div className="grid gap-3 text-sm">
+              <div><strong className="block text-xs text-muted-foreground">Short text</strong><p>{c.flashText}</p></div>
+              <div><strong className="block text-xs text-muted-foreground">Full description</strong><p>{c.description}</p></div>
+              {c.actionText && <div><strong className="block text-xs text-muted-foreground">What people should do</strong><p>{c.actionText}</p></div>}
+            </div>
           </Card>
 
           {fields.length > 0 && (
             <Card title={`${categoryName(item.categoryCode)} details`}>
-              <dl className="dl">{fields.map((f) => <Row key={f.key} k={f.label}>{detailText(details[f.key])}</Row>)}</dl>
+              {fields.map((f) => <Row key={f.key} label={f.label}>{detailText(details[f.key])}</Row>)}
             </Card>
           )}
 
-          <Card title="Revision comparison">
-            <div className="grid equal">
-              <div className="compare">
-                <div className="tiny">{published ? "PUBLISHED REVISION" : "CURRENT DRAFT"}</div>
-                <h3 style={{ marginTop: 4 }}>Revision {(published ?? draft).revisionNo}</h3>
-                <p>{c.flashText}</p>
+          {hasPending && (
+            <Card title="Changes waiting for approval" description="Customers still see the published version until this is approved.">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border p-3 text-sm"><div className="text-xs font-semibold text-muted-foreground">Published (version {(published ?? draft).revisionNo})</div><p className="mt-1">{c.flashText}</p></div>
+                <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-3 text-sm"><div className="text-xs font-semibold text-muted-foreground">Proposed (version {draft.revisionNo})</div>
+                  <p className="mt-1">{diff(c.title, proposed.title)}</p><p className="mt-1">{diff(c.flashText, proposed.flashText)}</p>
+                  {proposed.actionText !== c.actionText && <p className="mt-1">{diff(c.actionText, proposed.actionText)}</p>}</div>
               </div>
-              <div className="compare new">
-                <div className="tiny">PROPOSED REVISION</div>
-                {hasPending ? (<>
-                  <h3 style={{ marginTop: 4 }}>Revision {draft.revisionNo}</h3>
-                  <p>{diff(c.title, proposed.title)}</p><p>{diff(c.flashText, proposed.flashText)}</p>
-                  {proposed.actionText !== c.actionText && <p>{diff(c.actionText, proposed.actionText)}</p>}
-                </>) : (<><h3 style={{ marginTop: 4 }}>No pending revision</h3><p>Create a revision to propose material changes.</p></>)}
-              </div>
-            </div>
-          </Card>
+            </Card>
+          )}
 
-          <Card title="Audit timeline">
-            {history.length === 0 ? <p className="sub">No activity yet.</p> : (
-              <div className="tablewrap"><table>
-                <thead><tr><th>Time IST</th><th>Action</th><th>Actor</th><th>Details</th></tr></thead>
-                <tbody>{history.map((h) => (
-                  <tr key={String(h._id)}>
-                    <td>{hm(h.createdAt)}</td><td>{ACTION_TEXT[String(h.action)] ?? String(h.action)}</td>
-                    <td>{names.get(String(h.actor)) ?? "System"}</td><td style={{ whiteSpace: "normal" }}>{h.reason ? `“${String(h.reason)}”` : `Revision ${(published ?? draft).revisionNo}`}</td>
-                  </tr>))}</tbody>
-              </table></div>
+          <Card title="History" flush>
+            {history.length === 0 ? <Empty title="No activity yet" /> : (
+              <Table>
+                <TableHeader><TableRow><TableHead>Time (IST)</TableHead><TableHead>What happened</TableHead><TableHead>Who</TableHead><TableHead>Note</TableHead></TableRow></TableHeader>
+                <TableBody>{history.map((h) => (
+                  <TableRow key={String(h._id)}>
+                    <TableCell>{hm(h.createdAt)}</TableCell><TableCell>{ACTION_TEXT[String(h.action)] ?? String(h.action)}</TableCell>
+                    <TableCell>{names.get(String(h.actor)) ?? "System"}</TableCell><TableCell className="whitespace-normal">{h.reason ? `“${String(h.reason)}”` : "—"}</TableCell>
+                  </TableRow>))}</TableBody>
+              </Table>
             )}
           </Card>
         </div>
 
-        <div className="stack">
-          {flow.length > 0 && <Card title="Next step"><div style={{ display: "grid", gap: 10 }}>{flow}</div></Card>}
-          <Card title="Evidence & freshness">
-            <dl className="dl">
-              <Row k="Issuer">{ev?.issuer ?? "—"}</Row>
-              <Row k="Reference">{ev?.reference ?? (ev?.url ? <a href={ev.url} target="_blank" rel="noopener noreferrer" style={{ color: "#147ec1" }}>Open source ↗</a> : "—")}</Row>
-              <Row k="Observed">{hmz(ev?.observedAt)}</Row>
-              <Row k="Fresh until">{hmz(published ? lc.verifiedUntil : draft.verification.verifiedUntil)}</Row>
-              <Row k="Review due">{hmz(c.reviewDueAt)}</Row>
-            </dl>
+        <div className="grid content-start gap-4">
+          {flow.length > 0 && <Card title="What to do next"><div className="grid gap-2.5">{flow}</div></Card>}
+          <Card title="Source">
+            <Row label="Issued by">{ev?.issuer ?? "—"}</Row>
+            <Row label="Reference">{ev?.reference ?? (ev?.url ? <a href={ev.url} target="_blank" rel="noopener noreferrer" className="text-sky-700 hover:underline">Open source ↗</a> : "—")}</Row>
+            {ev?.url && ev?.reference && <Row label="Official page"><a href={ev.url} target="_blank" rel="noopener noreferrer" className="text-sky-700 hover:underline">Open ↗</a></Row>}
+            <Row label="Published at">{hmz(ev?.observedAt)}</Row>
+            <Row label="Checked until">{hmz(published ? lc.verifiedUntil : draft.verification.verifiedUntil)}</Row>
+            <Row label="Re-check by">{hmz(c.reviewDueAt)}</Row>
           </Card>
-          <Card title="Display & incident" action={<Button asChild variant="outline" size="sm"><Link href="/city-vibe/schedule">Schedule →</Link></Button>}>
-            <dl className="dl">
-              <Row k="Incident">{c.incidentStart ? `${hm(c.incidentStart)}–${c.expectedEnd ? hm(c.expectedEnd) : "open"} IST` : "—"}</Row>
-              {wins.map((w, i) => <Row key={i} k={`Window ${i + 1}`}>{hm(w.start)}–{hm(w.end)}</Row>)}
-            </dl>
+          <Card title="When it shows">
+            <Row label="Incident">{c.incidentStart ? `${hm(c.incidentStart)}–${c.expectedEnd ? hm(c.expectedEnd) : "open"} IST` : "—"}</Row>
+            {wins.map((w, n) => <Row key={n} label={`Display window ${n + 1}`}>{hm(w.start)}–{hm(w.end)}</Row>)}
           </Card>
-          <Card title="Customer card preview"><PulseCard d={pulseFrom(c as unknown as Record<string, unknown>, now)} /></Card>
+          <Card title="Customer preview"><PulseCard d={pulseFrom(c as unknown as Record<string, unknown>, now)} /></Card>
         </div>
       </div>
     </>

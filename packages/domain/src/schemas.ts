@@ -31,7 +31,7 @@ export const genericDetails = z.record(z.string(), z.unknown());
 
 export const commonContent = z.object({
   cityId: z.string().min(1),
-  categoryCode: z.enum(CATEGORY_CODES),
+  categoryCode: z.string().min(1).max(40), // any category defined in Settings; the database confirms it exists
   subtypeCode: z.string().min(1),
   title: z.string().min(1).max(70),
   flashText: z.string().min(1).max(150),

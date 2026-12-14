@@ -14,7 +14,7 @@ export async function listStaff(db: Db, actor: Actor) {
   return db.collection("users").find({}, { projection: { passwordHash: 0 } }).sort({ createdAt: -1 }).toArray();
 }
 
-export async function createStaff(db: Db, actor: Actor, input: { email: string; name: string; role: string; cityIds: string[]; password: string }, now = new Date()) {
+export async function createStaff(db: Db, actor: Actor, input: { email: string; name: string; role: string; password: string }, now = new Date()) {
   requireSuperAdmin(actor);
   const email = input.email.trim().toLowerCase();
   const errors: Record<string, string[]> = {};
@@ -25,7 +25,7 @@ export async function createStaff(db: Db, actor: Actor, input: { email: string; 
   if (Object.keys(errors).length) throw new ValidationFailed(errors);
   try {
     await db.collection("users").insertOne({
-      email, name: input.name.trim(), role: input.role, cityIds: input.cityIds, active: true,
+      email, name: input.name.trim(), role: input.role, cityIds: [], active: true, // an empty list means every city
       passwordHash: await hashPassword(input.password), createdAt: now, createdBy: actor.id,
     });
   } catch (e) {

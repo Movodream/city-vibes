@@ -29,6 +29,7 @@ export async function ensureIngestIndexes(db: Db) {
     inbox(db).createIndex({ sourceId: 1, externalId: 1, cityId: 1 }, { unique: true }),
     inbox(db).createIndex({ state: 1, updatedAt: -1 }),
     inbox(db).createIndex({ cityId: 1, updatedAt: -1 }),
+    inbox(db).createIndex({ cityId: 1, state: 1, updatedAt: -1 }),
   ]);
 }
 
@@ -53,13 +54,24 @@ async function getText(url: string, timeoutMs = 20_000): Promise<string> {
   return r.text();
 }
 
-interface City { code: string; name: string; state?: string; tz: string; lat?: number; lon?: number }
+interface City { code: string; name: string; state?: string; tz: string; lat?: number; lon?: number; aliases?: string[] | null }
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** Other names official alerts use for the same place. */
+const ALIASES: Record<string, string[]> = {
+  bengaluru: ["Bangalore", "Bengaluru Urban", "Bengaluru Rural", "Bengalooru"], mumbai: ["Bombay", "Mumbai Suburban", "Mumbai City", "Greater Mumbai"],
+  chennai: ["Madras"], delhi: ["New Delhi", "NCT of Delhi", "National Capital Territory"], hyderabad: ["Secunderabad", "Greater Hyderabad"],
+  pune: ["Poona", "Pimpri"], ahmedabad: ["Amdavad"],
+  goa: ["North Goa", "South Goa", "Panaji", "Panjim"],
+};
+/** Alias list used when a city has none saved yet, so cities set up earlier keep working. */
+export const defaultCityAliases = (name: string) => ALIASES[name.toLowerCase()] ?? [];
+export const cityNames = (name: string, aliases?: string[] | null) => [name, ...(aliases ?? defaultCityAliases(name))];
+
 /** Is this alert for the city? Names in the text first; otherwise the state-level polygon, fetched only for that state's alerts. */
-async function relevance(a: CapAlert, c: City, fetchText: typeof getText): Promise<"NAME" | "POLYGON" | null> {
+export async function relevance(a: CapAlert, c: City, fetchText: typeof getText): Promise<"NAME" | "POLYGON" | null> {
   const text = `${a.headline} ${a.description} ${a.areaDesc}`;
-  if (new RegExp(`\\b${esc(c.name)}\\b`, "i").test(text)) return "NAME";
+  if (cityNames(c.name, c.aliases).some((n) => new RegExp(`\\b${esc(n)}\\b`, "i").test(text))) return "NAME";
   const inState = c.state && (new RegExp(esc(c.state), "i").test(a.areaDesc) || new RegExp(`^${esc(c.state.replace(/\s+/g, "-"))}-`, "i").test(a.sender));
   if (inState && a.polygonUrl && c.lat != null && c.lon != null) {
     try { if (pointInPolygons(c.lat, c.lon, await fetchText(a.polygonUrl, 30_000))) return "POLYGON"; } catch { /* a missing polygon means "not proven relevant" */ }
@@ -78,7 +90,7 @@ export async function pollSource(db: Db, src: FeedSourceDoc, now = new Date(), f
     const seen = new Set(src.seen);
     const fresh = entries.filter((e) => !seen.has(key(e)));
     const cities = (await db.collection("cities").find({ code: { $in: src.cityIds } }).toArray()).map((c): City => ({
-      code: String(c.code), name: String(c.name), state: c.state ? String(c.state) : undefined, tz: String(c.timezone ?? "Asia/Kolkata"), lat: c.lat as number | undefined, lon: c.lon as number | undefined,
+      code: String(c.code), name: String(c.name), state: c.state ? String(c.state) : undefined, tz: String(c.timezone ?? "Asia/Kolkata"), lat: c.lat as number | undefined, lon: c.lon as number | undefined, aliases: Array.isArray(c.aliases) ? c.aliases.map(String) : null,
     }));
     const policy = await getPolicy(db, src.categoryCode);
 
@@ -195,11 +207,17 @@ export async function pollDueSources(db: Db, now = new Date(), leaseMs = 120_000
 
 // ---------- admin reads and actions ----------
 export const listFeedSources = (db: Db) => sources(db).find().sort({ name: 1 }).toArray();
-export async function listInbox(db: Db, actor: Actor, opts: { state?: InboxState; limit?: number } = {}) {
+export async function listInbox(db: Db, actor: Actor, opts: { state?: InboxState; cityId?: string; severity?: string; q?: string; skip?: number; limit?: number } = {}) {
   const q: Record<string, unknown> = {};
   if (opts.state) q.state = opts.state;
-  if (actor.role !== "SUPER_ADMIN" && actor.cityIds.length) q.cityId = { $in: actor.cityIds };
-  return inbox(db).find(q).sort({ updatedAt: -1 }).limit(opts.limit ?? 100).toArray();
+  if (opts.severity) q["cap.severity"] = opts.severity;
+  const own = actor.role !== "SUPER_ADMIN" && actor.cityIds.length ? actor.cityIds : null;
+  if (opts.cityId) q.cityId = own && !own.includes(opts.cityId) ? { $in: [] } : opts.cityId;
+  else if (own) q.cityId = { $in: own };
+  const term = (opts.q ?? "").trim();
+  if (term) { const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"); q.$or = [{ "cap.event": re }, { "cap.headline": re }, { "cap.areaDesc": re }, { sourceName: re }]; }
+  const [rows, total] = await Promise.all([inbox(db).find(q).sort({ updatedAt: -1, _id: -1 }).skip(opts.skip ?? 0).limit(opts.limit ?? 25).toArray(), inbox(db).countDocuments(q)]);
+  return { rows, total };
 }
 export const countInbox = (db: Db, actor: Actor) => inbox(db).countDocuments({ state: "NEW", ...(actor.role !== "SUPER_ADMIN" && actor.cityIds.length ? { cityId: { $in: actor.cityIds } } : {}) });
 

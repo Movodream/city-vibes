@@ -26,7 +26,7 @@ export function isWithdrawn(active: Pick<ControlDoc, "scope" | "cityId" | "categ
 function canControl(actor: Actor, cityId?: string) {
   if (actor.role === "SUPER_ADMIN") return true;
   // A city manager may act only inside their own cities, never globally.
-  return actor.role === "CITY_MANAGER" && Boolean(cityId) && actor.cityIds.includes(cityId!);
+  return actor.role === "CITY_MANAGER" && Boolean(cityId) && (actor.cityIds.length === 0 || actor.cityIds.includes(cityId!));
 }
 
 export async function createControl(db: Db, actor: Actor & { name?: string }, i: { scope: ControlScope; cityId?: string; categoryCode?: string; reason: string }, now = new Date()) {

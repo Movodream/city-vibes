@@ -1,5 +1,8 @@
 export const TZ = "Asia/Kolkata";
-export const cityName = (id: string) => (id === "AMR" ? "Amritsar" : id);
+let names = new Map<string, string>();
+/** Filled once per request by requireUser(), so cityName() works anywhere on the server. */
+export const setCityNames = (m: Map<string, string>) => { names = m; };
+export const cityName = (id: string) => names.get(id) ?? id;
 export const tzShort = (tz = TZ) => (tz === "Asia/Kolkata" ? "IST" : tz);
 
 /** 24-hour clock time in the city timezone, e.g. "15:00". */

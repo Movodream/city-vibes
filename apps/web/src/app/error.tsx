@@ -1,14 +1,18 @@
 "use client";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+
 export default function Error({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
-    <div className="loginwrap">
-      <div className="card logincard" role="alert">
-        <h1>Something went wrong</h1>
-        <p className="muted" style={{ margin: "8px 0 16px" }}>We couldn’t load this page. Try again; if it keeps happening, share the reference below with support.</p>
-        {error.digest && <p className="tiny" style={{ marginBottom: 14 }}>Reference: {error.digest}</p>}
-        <Button variant="default" onClick={reset}>Try again</Button>
-      </div>
-    </div>
+    <main className="grid min-h-[60vh] place-items-center p-4">
+      <Card className="w-full max-w-sm" role="alert">
+        <CardContent className="grid gap-3">
+          <h1 className="text-xl font-extrabold">Something went wrong</h1>
+          <p className="text-sm text-muted-foreground">We couldn’t load this page. Try again. If it keeps happening, send the reference below to support.</p>
+          {error.digest && <p className="text-xs text-muted-foreground">Reference: {error.digest}</p>}
+          <div><Button variant="default" onClick={reset}>Try again</Button></div>
+        </CardContent>
+      </Card>
+    </main>
   );
 }

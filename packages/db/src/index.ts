@@ -8,3 +8,8 @@ export * from "./monitoring";
 export * from "./controls";
 export * from "./policies";
 export * from "./ingest";
+export * from "./cities";
+export * from "./manage";
+export * from "./import";
+export * from "./categories";
+export * from "./settings";

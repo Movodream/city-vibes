@@ -1,4 +1,5 @@
 import { ObjectId, type Db, type ClientSession } from "mongodb";
+import { getCategories } from "./categories";
 import {
   policyIssues, can, nextApprovalState, assertCanApprove, isHighRisk, normalizeWindows, nextBoundary, submitContent,
   TransitionError, coerceDraftDates, type Action, type ApprovalState, type IncidentStatus, type Role, type RevisionContent,
@@ -67,6 +68,7 @@ export async function createDraft(db: Db, actor: Actor, rawContent: Record<strin
   guard(actor, "create", cityId);
   if (!cityId) throw new ValidationFailed({ cityId: ["Required"] });
   const categoryCode = String(content.categoryCode ?? "");
+  if (!(await getCategories(db)).some((c) => c.code === categoryCode && c.active)) throw new ValidationFailed({ categoryCode: ["Choose a category that is turned on in Settings"] });
   const itemId = new ObjectId(), revisionId = new ObjectId();
   const publicId = await nextPublicId(db);
   await revs(db).insertOne({

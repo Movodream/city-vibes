@@ -13,15 +13,14 @@ const cell = (v: string) => {
 export async function GET(req: Request) {
   const user = await getUser();
   if (!user) return new Response("Sign in required", { status: 401 });
-  const action = new URL(req.url).searchParams.get("action") ?? undefined;
+  const u = new URL(req.url).searchParams;
+  const f = { action: u.get("action") ?? undefined, city: u.get("city") ?? undefined, from: u.get("from") ?? undefined, to: u.get("to") ?? undefined, q: u.get("q") ?? undefined };
   const db = await getDb();
   const lines = [["When (UTC)", "Alert", "Title", "Who", "What happened", "Reason"].map(cell).join(",")];
-  let before: Date | undefined;
-  for (let page = 0; page < 20; page++) { // up to 1,000 rows per export
-    const { rows, next } = await loadHistory(db, user, { action, before, limit: 50 });
+  for (let page = 1; page <= 20; page++) { // up to 1,000 rows per export
+    const { rows, total } = await loadHistory(db, user, { ...f, page, size: 50 });
     for (const r of rows) lines.push([r.at.toISOString(), r.publicId, r.title, r.actor, ACTION_TEXT[r.action] ?? r.action, r.reason ?? ""].map(cell).join(","));
-    if (!next) break;
-    before = next;
+    if (page * 50 >= total) break;
   }
   return new Response(lines.join("\r\n"), {
     headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="city-vibe-history.csv"', "Cache-Control": "no-store" },

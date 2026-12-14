@@ -1,9 +1,11 @@
 "use server";
 import { redirect } from "next/navigation";
-import { getDb, createDraft, editDraft, submit, verify, approve, returnOrReject, pause, resume, resolve, withdraw, getItemDetail, ConflictError, ForbiddenError, ValidationFailed } from "@cv/db";
+import { getDb, createCity, deleteDraftItem, deleteAlert, NotFoundError, createDraft, editDraft, submit, verify, approve, returnOrReject, pause, resume, resolve, withdraw, getItemDetail, ConflictError, ForbiddenError, ValidationFailed } from "@cv/db";
 import { TransitionError } from "@cv/domain";
 import { requireUser } from "@/lib/session";
+import { loadCategories } from "@/lib/categories";
 import { parseItemForm } from "@/lib/alert-form";
+import { NEW_CITY } from "@/lib/city-option";
 
 const LABEL: Record<string, string> = {
   title: "Headline", flashText: "Flash text", description: "Description", subtypeCode: "Subtype", incidentStart: "Incident start", reviewDueAt: "Review due",
@@ -17,12 +19,26 @@ const msgOf = (e: ValidationFailed) => {
 
 /** Create (no id) or update (id + lockVersion) an item from the editor, then optionally send it for verification. */
 export async function saveItem(formData: FormData) {
-  const user = await requireUser();
+  let user = await requireUser();
   const db = await getDb();
   const intent = String(formData.get("intent") ?? "draft");
   const existing = String(formData.get("id") ?? "");
-  const content = parseItemForm(formData);
+  const content = parseItemForm(formData, await loadCategories(db));
   let id = existing, err = "";
+  const back = (m: string) => redirect(existing ? `/city-vibe/items/${existing}/edit?error=${encodeURIComponent(m)}` : `/city-vibe/items/new?cat=${encodeURIComponent(String(content.categoryCode ?? ""))}&error=${encodeURIComponent(m)}`);
+  // "Add a new city" chosen in the form: create it first, then use it for this alert.
+  if (content.cityId === NEW_CITY) {
+    const num = (k: string) => { const v = String(formData.get(k) ?? "").trim(); return v === "" ? null : Number(v); };
+    try {
+      const code = await createCity(db, user, { name: String(formData.get("newCityName") ?? ""), state: String(formData.get("newCityState") ?? ""), lat: num("newCityLat"), lon: num("newCityLon") });
+      content.cityId = code;
+      if (user.role !== "SUPER_ADMIN" && user.cityIds.length > 0) user = { ...user, cityIds: [...user.cityIds, code] };
+    } catch (e) {
+      if (e instanceof ValidationFailed) back("New city: " + Object.values(e.fieldErrors).flat().join(". "));
+      if (e instanceof ForbiddenError) back(e.message);
+      throw e;
+    }
+  }
   try {
     if (existing) await editDraft(db, user, existing, Number(formData.get("lockVersion")), content);
     else id = (await createDraft(db, user, content)).id;
@@ -78,3 +94,32 @@ export async function act(formData: FormData) {
   redirect(msg ? `${base}${base.includes("?") ? "&" : "?"}error=${encodeURIComponent(msg)}` : base);
 }
 
+
+/** Super admin: delete an alert in any state. */
+export async function deleteAnyAlert(formData: FormData) {
+  const user = await requireUser();
+  const id = String(formData.get("id") ?? "");
+  const from = String(formData.get("from") ?? "");
+  const back = from.startsWith("/city-vibe/") && !from.startsWith("//") ? from : "/city-vibe/items";
+  try { await deleteAlert(await getDb(), user, id); }
+  catch (e) {
+    if (e instanceof ForbiddenError || e instanceof NotFoundError) redirect(`${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent(e.message)}`);
+    throw e;
+  }
+  redirect(back);
+}
+
+/** Delete a draft that was never sent for review. */
+export async function deleteDraft(formData: FormData) {
+  const user = await requireUser();
+  const id = String(formData.get("id") ?? "");
+  const from = String(formData.get("from") ?? "");
+  const back = from.startsWith("/city-vibe/") && !from.startsWith("//") ? from : "";
+  const withMsg = (m: string) => `${back || `/city-vibe/items/${id}`}${(back || "").includes("?") ? "&" : "?"}error=${encodeURIComponent(m)}`;
+  try { await deleteDraftItem(await getDb(), user, id); }
+  catch (e) {
+    if (e instanceof ValidationFailed || e instanceof ForbiddenError) redirect(withMsg(e instanceof ValidationFailed ? Object.values(e.fieldErrors).flat().join(". ") : e.message));
+    throw e;
+  }
+  redirect(back || "/city-vibe/items");
+}

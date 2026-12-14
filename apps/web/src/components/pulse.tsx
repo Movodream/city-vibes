@@ -28,13 +28,13 @@ export function pulseFrom(c: Record<string, unknown>, now: Date, tz = "Asia/Kolk
 
 export function PulseCard({ d }: { d: PulseData }) {
   return (
-    <div className="pulsecard">
-      <div className="pulsehead"><span className="cat">{d.category}</span><Tag tone={d.state === "Ongoing" ? "green" : "orange"}>{d.state}</Tag></div>
-      <h3>{d.title || "Headline appears here"}</h3>
-      <p>{d.flash || "The short summary people read first."}</p>
-      <div className="where"><Icon name="location" />{d.city}{d.time ? ` · ${d.time}` : ""}</div>
-      {d.action && <div className="actiontext">{d.action}</div>}
-      {d.source && <div className="src">{d.source}</div>}
+    <div className="rounded-xl border bg-white p-3.5 whitespace-normal">
+      <div className="flex items-center justify-between gap-2"><span className="text-xs font-bold tracking-wide text-slate-500">{d.category}</span><Tag tone={d.state === "Ongoing" ? "green" : "orange"}>{d.state}</Tag></div>
+      <h3 className="mt-2 text-base leading-snug font-bold">{d.title || "Headline appears here"}</h3>
+      <p className="mt-1 text-sm text-muted-foreground">{d.flash || "The short summary people read first."}</p>
+      <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5"><Icon name="location" />{d.city}{d.time ? ` · ${d.time}` : ""}</div>
+      {d.action && <div className="mt-2 rounded-lg bg-sky-50 p-2.5 text-xs text-sky-800">{d.action}</div>}
+      {d.source && <div className="mt-2 text-xs text-muted-foreground">{d.source}</div>}
     </div>
   );
 }

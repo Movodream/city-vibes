@@ -21,11 +21,11 @@ export function Icon({ name }: { name: IconName }) {
 }
 
 /** Brand mark + wordmark used in the sidebar and sign-in card. */
-export function Brand({ size = 25 }: { size?: number }) {
+export function Brand({ className }: { className?: string }) {
   return (
-    <div className="brand" style={{ fontSize: size }}>
-      <span className="brandmark">i</span>
-      <span>iZhinga<i>.</i></span>
+    <div className={`flex items-center gap-2.5 px-2.5 pt-1.5 pb-3.5 text-2xl font-extrabold tracking-tighter ${className ?? ""}`}>
+      <span className="grid size-8 place-items-center rounded-xl bg-gradient-to-br from-brand-blue via-brand-purple to-brand-pink text-xl font-black text-white">i</span>
+      <span>iZhinga<i className="text-brand-pink not-italic">.</i></span>
     </div>
   );
 }

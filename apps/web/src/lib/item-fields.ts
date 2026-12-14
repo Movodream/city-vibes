@@ -22,7 +22,6 @@ export const IMPACT_OPTS: [string, string][] = [["INFO", "Information"], ["OPPOR
 export const SEVERITY_OPTS: [string, string][] = [["INFO", "Info"], ["LOW", "Low"], ["MODERATE", "Moderate"], ["HIGH", "High"], ["CRITICAL", "Critical"]];
 export const PRIORITY_OPTS = ["P0", "P1", "P2", "P3"];
 export const AUDIENCE_OPTS: [string, string][] = [["ALL", "All travellers"], ["VISITORS", "Visitors"], ["RESIDENTS", "Residents"], ["TRIP_RELEVANT", "Trip relevant"]];
-export const LANG_OPTS = ["en-IN", "hi-IN", "pa-IN"];
 export const ENTRY_OPTS = ["MANUAL", "API", "HYBRID"];
 
 export const STEPS = ["Identification", "Location & impact", "Scheduling", "Presentation", "Evidence", "Governance"] as const;
@@ -31,7 +30,12 @@ export const STEPS = ["Identification", "Location & impact", "Scheduling", "Pres
 const LIST_IDX: Record<string, [number, number]> = {
   EVENTS: [0, 1], SALES: [0, 1], TRAFFIC: [0, 2], WEATHER: [1, 3], TRANSIT: [0, 2], CIVIC: [0, 1], SECURITY: [1, 2], NEWS: [0, 1],
 };
-export const listColumns = (cat: string): DetailField[] => (LIST_IDX[cat] ?? [0, 1]).map((i) => DETAIL_FIELDS[cat]?.[i]).filter((x): x is DetailField => Boolean(x));
+export const listColumns = (cat: string, fields: DetailField[]): DetailField[] => (LIST_IDX[cat] ?? [0, 1]).map((i) => fields[i]).filter((x): x is DetailField => Boolean(x));
+
+/** A category as the screens use it: name, types, and the extra details it asks for. */
+export interface CategoryDef { code: string; name: string; subtypes: string[]; fields: DetailField[]; builtin: boolean; active: boolean }
+/** Extra details that a fixed rule checks, so they cannot be renamed or removed. */
+export const FIELDS_LOCKED = (code: string) => code === "TRAFFIC";
 
 /** Stored detail values can be strings or lists; show them as plain text. */
 export const detailText = (v: unknown): string => (Array.isArray(v) ? v.join(", ") : v == null || v === "" ? "—" : String(v));

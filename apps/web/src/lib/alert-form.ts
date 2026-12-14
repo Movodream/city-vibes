@@ -1,7 +1,6 @@
 import "server-only";
 import { DateTime } from "luxon";
-import { CATALOG } from "@cv/domain";
-import { DETAIL_FIELDS, subtypeCode } from "./item-fields";
+import { subtypeCode, type CategoryDef } from "./item-fields";
 
 export const CITY = { code: "AMR", name: "Amritsar", tz: "Asia/Kolkata" }; // fallback when the form omits a city
 
@@ -23,7 +22,7 @@ function prune<T>(v: T): T {
   return v;
 }
 
-export function parseItemForm(f: FormData): Record<string, unknown> {
+export function parseItemForm(f: FormData, categories: CategoryDef[]): Record<string, unknown> {
   const tz = text(f, "timezone") ?? CITY.tz;
   const local = localIn(tz);
   const cat = text(f, "categoryCode") ?? "TRAFFIC";
@@ -31,7 +30,7 @@ export function parseItemForm(f: FormData): Record<string, unknown> {
   const windows = ws.map((s, i) => ({ start: local(s), end: local(we[i]) })).filter((w) => w.start || w.end);
 
   const details: Record<string, unknown> = {};
-  for (const fld of DETAIL_FIELDS[cat] ?? []) {
+  for (const fld of categories.find((c) => c.code === cat)?.fields ?? []) {
     const v = text(f, `d_${fld.key}`);
     if (v === undefined) continue;
     details[fld.key] = fld.key === "roadIds" || fld.key === "affectedVehicles" ? list(v) : v;
@@ -66,7 +65,7 @@ export interface EditorDefaults {
 }
 
 /** Stored content -> default values for the editor. */
-export function toEditorDefaults(c: Record<string, unknown>, tz = CITY.tz): EditorDefaults {
+export function toEditorDefaults(c: Record<string, unknown>, categories: CategoryDef[], tz = CITY.tz): EditorDefaults {
   const toInput = (d: unknown) => (d instanceof Date ? DateTime.fromJSDate(d).setZone(tz).toFormat("yyyy-LL-dd'T'HH:mm") : "");
   const s = (x: unknown) => (typeof x === "string" ? x : "");
   const w = (Array.isArray(c.windows) ? c.windows : []) as { start?: Date; end?: Date }[];
@@ -75,14 +74,14 @@ export function toEditorDefaults(c: Record<string, unknown>, tz = CITY.tz): Edit
   const dt = (c.details ?? {}) as Record<string, unknown>;
   const cat = s(c.categoryCode) || "TRAFFIC";
   const v: Record<string, string | boolean> = {
-    cityId: s(c.cityId) || CITY.code, categoryCode: cat, subtype: CATALOG.find((x) => x.code === cat)?.subtypes.find((n) => subtypeCode(n) === s(c.subtypeCode)) ?? "", language: s(c.language) || "en-IN",
+    cityId: s(c.cityId) || CITY.code, categoryCode: cat, subtype: categories.find((x) => x.code === cat)?.subtypes.find((n) => subtypeCode(n) === s(c.subtypeCode)) ?? "", language: s(c.language) || "en-IN",
     title: s(c.title), flashText: s(c.flashText), description: s(c.description), actionText: s(c.actionText),
     scope: s(c.scope) || "ROAD", locations: Array.isArray(c.linkedLocationIds) ? c.linkedLocationIds.join(", ") : "", impact: s(c.impact) || "RESTRICTED", travelImpact: c.travelImpact === true,
     incidentStart: toInput(c.incidentStart), expectedEnd: toInput(c.expectedEnd), expectedEndReason: s(c.expectedEndReason), reviewDueAt: toInput(c.reviewDueAt), timezone: s(c.timezone) || tz,
     severity: s(c.severity) || "MODERATE", priority: s(c.priority) || "P2", audience: (Array.isArray(c.audience) && typeof c.audience[0] === "string" ? c.audience[0] : "ALL") as string,
     entryMode: s(c.entryMode) || "MANUAL", issuer: s(ev.issuer), reference: s(ev.reference), url: s(ev.url), observedAt: toInput(ev.observedAt), expiresAt: toInput(ev.expiresAt), internalNotes: s(c.internalNotes),
   };
-  for (const fld of DETAIL_FIELDS[cat] ?? []) { const x = dt[fld.key]; v[`d_${fld.key}`] = Array.isArray(x) ? x.join(", ") : s(x); }
+  for (const fld of categories.find((c) => c.code === cat)?.fields ?? []) { const x = dt[fld.key]; v[`d_${fld.key}`] = Array.isArray(x) ? x.join(", ") : s(x); }
   return {
     v, windows: w.length ? w.map((x) => ({ s: toInput(x.start), e: toInput(x.end) })) : [{ s: "", e: "" }],
     refs: evs.slice(1).map((e) => ({ i: s(e.issuer), r: s(e.url) || s(e.reference) })),

@@ -18,6 +18,8 @@ const SECURITY_HEADERS = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  compress: true,
+  experimental: { serverActions: { bodySizeLimit: "6mb" }, optimizePackageImports: ["react-icons/lu", "radix-ui", "luxon", "zod"] },
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },

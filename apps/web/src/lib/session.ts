@@ -5,7 +5,9 @@ import { cookies } from "next/headers";
 import { SignJWT, jwtVerify } from "jose";
 import { ObjectId } from "mongodb";
 import { getEnv } from "@cv/config";
-import { getDb, verifyPassword, type Actor } from "@cv/db";
+import { getDb, getCities, verifyPassword, type Actor } from "@cv/db";
+import { setCityNames } from "./format";
+import { loadCategories } from "./categories";
 import type { Role } from "@cv/domain";
 
 const COOKIE = "cv_session";
@@ -30,6 +32,7 @@ export async function authenticate(email: string, password: string): Promise<str
 }
 
 export async function setSessionCookie(token: string) {
+  forgetUsers(); // a fresh sign-in always reads the account as it is now
   (await cookies()).set(COOKIE, token, {
     httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: MAX_AGE_S,
   });
@@ -39,6 +42,9 @@ export async function clearSessionCookie() { (await cookies()).delete(COOKIE); }
 // Short per-process cache: saves a database round trip on every navigation; a disabled or changed account applies within USER_TTL_MS.
 const USER_TTL_MS = 10_000;
 const userCache = new Map<string, { at: number; user: StaffUser | null }>();
+
+/** Forget cached accounts so a role change, deactivation or reactivation applies at once in this server (other servers catch up within USER_TTL_MS). */
+export function forgetUsers() { userCache.clear(); }
 
 /** Current staff user from the signed cookie plus a briefly cached account lookup. */
 async function readUser(): Promise<StaffUser | null> {
@@ -65,5 +71,8 @@ export const getUser = cache(readUser);
 export async function requireUser(): Promise<StaffUser> {
   const user = await getUser();
   if (!user) redirect("/login");
+  const db = await getDb();
+  const [cities] = await Promise.all([getCities(db), loadCategories(db)]);
+  setCityNames(new Map(cities.map((c) => [c.code, c.name])));
   return user;
 }
