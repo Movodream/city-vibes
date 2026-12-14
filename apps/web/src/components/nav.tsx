@@ -13,7 +13,7 @@ const active = (path: string, href: string) => (href === "/city-vibe" ? path ===
 
 export function SideNav({ groups }: { groups: NavGroup[] }) {
   const path = usePathname();
-  // "New alert" lives under /items/new, so "Alerts" must not light up for it.
+  // "New city vibe" lives under /items/new, so "City Vibes" must not light up for it.
   const isActive = (href: string) => (href === "/city-vibe/items" ? path === href || (path.startsWith(href + "/") && !path.startsWith("/city-vibe/items/new") && !path.startsWith("/city-vibe/items/import")) : active(path, href));
   return (
     <nav aria-label="Main" className="flex-1">
@@ -43,14 +43,14 @@ export function SideNav({ groups }: { groups: NavGroup[] }) {
 }
 
 const CRUMBS: [string, string][] = [
-  ["/city-vibe/monitoring", "Daily checks"], ["/city-vibe/items/new", "New alert"], ["/city-vibe/items/import", "Import from Excel"], ["/city-vibe/items", "Alerts"], ["/city-vibe/review", "Review queue"], ["/city-vibe/inbox", "Automated inbox"],
+  ["/city-vibe/monitoring", "Daily checks"], ["/city-vibe/items/new", "New city vibe"], ["/city-vibe/items/import", "Import from Excel"], ["/city-vibe/items", "City Vibes"], ["/city-vibe/review", "Review queue"], ["/city-vibe/inbox", "Automated inbox"],
   ["/city-vibe/masters", "Settings"], ["/city-vibe/team", "Team"], ["/city-vibe/history", "History"], ["/city-vibe/customer", "Customer preview"],
 ];
 
 export function Crumb() {
   const path = usePathname();
   const hit = CRUMBS.find(([p]) => path === p || path.startsWith(p + "/"));
-  const label = path.endsWith("/edit") ? "Edit alert" : path.startsWith("/city-vibe/items/") && !path.startsWith("/city-vibe/items/new") && !path.startsWith("/city-vibe/items/import") ? "Alert" : (hit?.[1] ?? "Overview");
+  const label = path.endsWith("/edit") ? "Edit city vibe" : path.startsWith("/city-vibe/items/") && !path.startsWith("/city-vibe/items/new") && !path.startsWith("/city-vibe/items/import") ? "City Vibe" : (hit?.[1] ?? "Overview");
   return (
     <div className="flex min-w-0 items-center gap-2 truncate text-sm text-muted-foreground">
       <span className="hidden sm:inline">City Vibe <span>›</span></span> <strong className="truncate font-semibold text-foreground">{label}</strong>

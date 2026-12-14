@@ -9,7 +9,7 @@ export default async function ImportPage() {
   if (!["RESEARCHER", "SUPER_ADMIN"].includes(user.role)) redirect("/city-vibe/items");
   return (
     <>
-      <PageHead title="Import from Excel" description="Bring in researched alerts for any city. Each row becomes a draft that a person still verifies and approves before customers see it." />
+      <PageHead title="Import from Excel" description="Bring in researched city vibes for any city. Each row becomes a draft that a person still verifies and approves before customers see it." />
       <ImportForm action={importAction} />
     </>
   );

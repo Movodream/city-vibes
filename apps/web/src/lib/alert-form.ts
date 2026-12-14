@@ -48,8 +48,8 @@ export function parseItemForm(f: FormData, categories: CategoryDef[]): Record<st
 
   const sub = text(f, "subtype");
   return prune({
-    cityId: text(f, "cityId") ?? CITY.code, categoryCode: cat, subtypeCode: sub ? subtypeCode(sub) : undefined, language: text(f, "language") ?? "en-IN",
-    title: text(f, "title"), flashText: text(f, "flashText"), description: text(f, "description"), actionText: text(f, "actionText"),
+    cityName: text(f, "cityName") ?? CITY.code, categoryCode: cat, subtypeCode: sub ? subtypeCode(sub) : undefined, language: text(f, "language") ?? "en-IN",
+    title: text(f, "title"), externalRef: text(f, "externalRef"), flashText: text(f, "flashText"), description: text(f, "description"), actionText: text(f, "actionText"),
     scope: text(f, "scope"), linkedLocationIds: list(text(f, "locations")), impact: text(f, "impact"), travelImpact: f.get("travelImpact") === "on",
     incidentStart: local(f.get("incidentStart")), expectedEnd: local(f.get("expectedEnd")) ?? null, expectedEndReason: text(f, "expectedEndReason"),
     timezone: tz, windows, reviewDueAt: local(f.get("reviewDueAt")),
@@ -73,12 +73,13 @@ export function toEditorDefaults(c: Record<string, unknown>, categories: Categor
   const ev = evs[0] ?? {};
   const dt = (c.details ?? {}) as Record<string, unknown>;
   const cat = s(c.categoryCode) || "TRAFFIC";
+  const saved = Boolean(c.title); // a draft that already exists keeps blanks blank; only a brand-new city vibe starts with suggested values
   const v: Record<string, string | boolean> = {
-    cityId: s(c.cityId) || CITY.code, categoryCode: cat, subtype: categories.find((x) => x.code === cat)?.subtypes.find((n) => subtypeCode(n) === s(c.subtypeCode)) ?? "", language: s(c.language) || "en-IN",
-    title: s(c.title), flashText: s(c.flashText), description: s(c.description), actionText: s(c.actionText),
-    scope: s(c.scope) || "ROAD", locations: Array.isArray(c.linkedLocationIds) ? c.linkedLocationIds.join(", ") : "", impact: s(c.impact) || "RESTRICTED", travelImpact: c.travelImpact === true,
+    cityName: s(c.cityName) || CITY.code, categoryCode: cat, subtype: categories.find((x) => x.code === cat)?.subtypes.find((n) => subtypeCode(n) === s(c.subtypeCode)) ?? "", language: s(c.language) || "en-IN",
+    title: s(c.title), externalRef: s(c.externalRef), flashText: s(c.flashText), description: s(c.description), actionText: s(c.actionText),
+    scope: s(c.scope) || (saved ? "" : "ROAD"), locations: Array.isArray(c.linkedLocationIds) ? c.linkedLocationIds.join(", ") : "", impact: s(c.impact) || (saved ? "" : "RESTRICTED"), travelImpact: c.travelImpact === true,
     incidentStart: toInput(c.incidentStart), expectedEnd: toInput(c.expectedEnd), expectedEndReason: s(c.expectedEndReason), reviewDueAt: toInput(c.reviewDueAt), timezone: s(c.timezone) || tz,
-    severity: s(c.severity) || "MODERATE", priority: s(c.priority) || "P2", audience: (Array.isArray(c.audience) && typeof c.audience[0] === "string" ? c.audience[0] : "ALL") as string,
+    severity: s(c.severity) || (saved ? "" : "MODERATE"), priority: s(c.priority) || (saved ? "" : "P2"), audience: (Array.isArray(c.audience) && typeof c.audience[0] === "string" ? c.audience[0] : "ALL") as string,
     entryMode: s(c.entryMode) || "MANUAL", issuer: s(ev.issuer), reference: s(ev.reference), url: s(ev.url), observedAt: toInput(ev.observedAt), expiresAt: toInput(ev.expiresAt), internalNotes: s(c.internalNotes),
   };
   for (const fld of categories.find((c) => c.code === cat)?.fields ?? []) { const x = dt[fld.key]; v[`d_${fld.key}`] = Array.isArray(x) ? x.join(", ") : s(x); }

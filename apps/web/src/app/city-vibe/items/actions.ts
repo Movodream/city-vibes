@@ -10,7 +10,7 @@ import { NEW_CITY } from "@/lib/city-option";
 const LABEL: Record<string, string> = {
   title: "Headline", flashText: "Flash text", description: "Description", subtypeCode: "Subtype", incidentStart: "Incident start", reviewDueAt: "Review due",
   windows: "Display windows", expectedEnd: "Expected end", "evidence.expiresAt": "Source expiry", "evidence.issuer": "Issuer", "evidence.observedAt": "Published / observed at", evidence: "Evidence", linkedLocationIds: "Locations",
-  expectedEndReason: "Expected end reason", cityId: "City", categoryCode: "Category",
+  expectedEndReason: "Expected end reason", cityName: "City", categoryCode: "Category",
 };
 const msgOf = (e: ValidationFailed) => {
   const keys = Object.keys(e.fieldErrors).map((k) => k.replace(/\.\d+/g, "").replace(/^details\./, "")).filter((k, i, a) => a.indexOf(k) === i);
@@ -26,13 +26,13 @@ export async function saveItem(formData: FormData) {
   const content = parseItemForm(formData, await loadCategories(db));
   let id = existing, err = "";
   const back = (m: string) => redirect(existing ? `/city-vibe/items/${existing}/edit?error=${encodeURIComponent(m)}` : `/city-vibe/items/new?cat=${encodeURIComponent(String(content.categoryCode ?? ""))}&error=${encodeURIComponent(m)}`);
-  // "Add a new city" chosen in the form: create it first, then use it for this alert.
-  if (content.cityId === NEW_CITY) {
+  // "Add a new city" chosen in the form: create it first, then use it for this city vibe.
+  if (content.cityName === NEW_CITY) {
     const num = (k: string) => { const v = String(formData.get(k) ?? "").trim(); return v === "" ? null : Number(v); };
     try {
       const code = await createCity(db, user, { name: String(formData.get("newCityName") ?? ""), state: String(formData.get("newCityState") ?? ""), lat: num("newCityLat"), lon: num("newCityLon") });
-      content.cityId = code;
-      if (user.role !== "SUPER_ADMIN" && user.cityIds.length > 0) user = { ...user, cityIds: [...user.cityIds, code] };
+      content.cityName = code;
+      if (user.role !== "SUPER_ADMIN" && user.cityNames.length > 0) user = { ...user, cityNames: [...user.cityNames, code] };
     } catch (e) {
       if (e instanceof ValidationFailed) back("New city: " + Object.values(e.fieldErrors).flat().join(". "));
       if (e instanceof ForbiddenError) back(e.message);
@@ -85,7 +85,7 @@ export async function act(formData: FormData) {
     }
   } catch (e) {
     if (e instanceof ValidationFailed) msg = Object.values(e.fieldErrors).flat().join(". ") || "Check the form and try again.";
-    else if (e instanceof ConflictError) msg = "Someone else changed this alert. Reload the page and try again.";
+    else if (e instanceof ConflictError) msg = "Someone else changed this city vibe. Reload the page and try again.";
     else if (e instanceof ForbiddenError || e instanceof TransitionError) msg = e.message;
     else throw e;
   }
@@ -95,7 +95,7 @@ export async function act(formData: FormData) {
 }
 
 
-/** Super admin: delete an alert in any state. */
+/** Super admin: delete a city vibe in any state. */
 export async function deleteAnyAlert(formData: FormData) {
   const user = await requireUser();
   const id = String(formData.get("id") ?? "");

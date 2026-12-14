@@ -50,9 +50,9 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
   const canEdit = ["RESEARCHER", "SUPER_ADMIN"].includes(user.role) && draft.approvalState !== "REVIEW" && !(published && draft.approvalState === "APPROVED");
   const live = published && !lc.withdrawn && lc.incidentStatus !== "RESOLVED" && lc.incidentStatus !== "CANCELLED";
 
-  // The four-step journey every alert follows, so a newcomer always knows where this one is.
+  // The four-step journey every city vibe follows, so a newcomer always knows where this one is.
   const step = published ? 3 : draft.approvalState === "REVIEW" ? (draft.verification.state === "VERIFIED" ? 2 : 1) : 0;
-  const guidance = draft.approvalState === "REJECTED" ? "This alert was rejected and will not be shown."
+  const guidance = draft.approvalState === "REJECTED" ? "This city vibe was rejected and will not be shown."
     : published ? (live ? "Approved and showing to customers." : "Approved. It shows to customers during its display windows.")
     : draft.approvalState === "REVIEW" ? (draft.verification.state === "VERIFIED" ? "The source is confirmed. A different person now approves it." : "A verifier must confirm the source is accurate first.")
     : draft.approvalState === "RETURNED" ? "Sent back for changes. Update it and submit again." : "Still a draft. Submit it when the details and source are complete.";
@@ -61,7 +61,7 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
   if (allow("submit") && ["DRAFT", "RETURNED"].includes(draft.approvalState)) flow.push(<Direct key="s" id={id} lock={lock} action="submit" label="Submit for verification" primary />);
   if (draft.approvalState === "REVIEW" && allow("verify") && draft.verification.state !== "VERIFIED") {
     flow.push(<Direct key="v" id={id} lock={lock} action="verify" label="Source is accurate" primary>
-      <Field label="Valid for (hours)" hint="After this time the alert hides until someone checks it again."><Input name="hours" type="number" min={1} defaultValue={6} /></Field></Direct>);
+      <Field label="Valid for (hours)" hint="After this time the city vibe hides until someone checks it again."><Input name="hours" type="number" min={1} defaultValue={6} /></Field></Direct>);
     flow.push(<WithReason key="vf" id={id} lock={lock} action="verify_fail" label="Source is not accurate" confirm="Mark as not accurate" />);
   }
   if (draft.approvalState === "REVIEW" && allow("approve")) {
@@ -69,19 +69,19 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
     const unverified = draft.verification.state !== "VERIFIED";
     flow.push(<div key="a" className="grid gap-1.5">
       <Direct id={id} lock={lock} action="approve" label="Approve and schedule" revisionId={String(draft._id)} primary disabled={blocked || unverified} />
-      {blocked ? <p className="text-xs text-amber-700">This is a high-risk alert, so a different person has to approve it.</p>
+      {blocked ? <p className="text-xs text-amber-700">This is a high-risk city vibe, so a different person has to approve it.</p>
         : unverified ? <p className="text-xs text-muted-foreground">Available after a verifier confirms the source.</p> : null}
     </div>);
   }
   if (draft.approvalState === "REVIEW" && allow("return")) flow.push(<WithReason key="r" id={id} lock={lock} action="return" label="Send back for changes" confirm="Send back" />);
-  if (draft.approvalState === "REVIEW" && allow("reject")) flow.push(<WithReason key="j" id={id} lock={lock} action="reject" label="Reject" confirm="Reject alert" danger />);
+  if (draft.approvalState === "REVIEW" && allow("reject")) flow.push(<WithReason key="j" id={id} lock={lock} action="reject" label="Reject" confirm="Reject city vibe" danger />);
 
   const diff = (a?: string, b?: string) => (a !== b ? <mark className="rounded bg-amber-100 px-1">{b || "—"}</mark> : (b || "—"));
   const STEPS = ["Draft", "Verify", "Approve", "Live"];
 
   return (
     <>
-      <PageHead title={String(c.title ?? "Untitled draft")} description={`${cityName(item.cityId)} · ${categoryName(item.categoryCode)} · version ${(published ?? draft).revisionNo}`}
+      <PageHead title={String(c.title ?? "Untitled draft")} description={`${cityName(item.cityName)} · ${categoryName(item.categoryCode)} · version ${(published ?? draft).revisionNo}${c.externalRef ? ` · Reference ${String(c.externalRef)}` : ""}`}
         actions={<>
           {canEdit && <Button asChild variant="outline"><Link href={`/city-vibe/items/${id}/edit`}>Edit</Link></Button>}
           {canEdit && !published && draft.approvalState === "DRAFT" && (

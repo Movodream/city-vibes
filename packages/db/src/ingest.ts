@@ -5,14 +5,14 @@ import { getPolicy } from "./policies";
 import { ForbiddenError, NotFoundError, type Actor } from "./errors";
 
 export interface FeedSourceDoc {
-  _id: ObjectId; key: string; name: string; kind: "CAP_RSS"; url: string; categoryCode: string; cityIds: string[];
+  _id: ObjectId; key: string; name: string; kind: "CAP_RSS"; url: string; categoryCode: string; cityNames: string[];
   pollMinutes: number; active: boolean; autoDraft: boolean; seen: string[];
   lastFetchedAt: Date | null; lastSuccessAt: Date | null; lastSourceUpdatedAt: Date | null;
   fetchStatus: "NEVER" | "OK" | "FAILED"; lastError: string | null; leaseUntil: Date | null; createdAt: Date;
 }
 export type InboxState = "NEW" | "DRAFTED" | "DISMISSED" | "CANCELLED";
 export interface InboxDoc {
-  _id: ObjectId; sourceId: ObjectId; sourceName: string; externalId: string; cityId: string; state: InboxState;
+  _id: ObjectId; sourceId: ObjectId; sourceName: string; externalId: string; cityName: string; state: InboxState;
   matchedBy: "NAME" | "POLYGON"; cap: CapAlert; capUrl: string; versions: number;
   itemId: ObjectId | null; publicId: string | null; note: string | null; createdAt: Date; updatedAt: Date;
 }
@@ -26,26 +26,26 @@ export async function ensureIngestIndexes(db: Db) {
   await Promise.all([
     sources(db).createIndex({ key: 1 }, { unique: true }),
     sources(db).createIndex({ active: 1, lastFetchedAt: 1 }),
-    inbox(db).createIndex({ sourceId: 1, externalId: 1, cityId: 1 }, { unique: true }),
+    inbox(db).createIndex({ sourceId: 1, externalId: 1, cityName: 1 }, { unique: true }),
     inbox(db).createIndex({ state: 1, updatedAt: -1 }),
-    inbox(db).createIndex({ cityId: 1, updatedAt: -1 }),
-    inbox(db).createIndex({ cityId: 1, state: 1, updatedAt: -1 }),
+    inbox(db).createIndex({ cityName: 1, updatedAt: -1 }),
+    inbox(db).createIndex({ cityName: 1, state: 1, updatedAt: -1 }),
   ]);
 }
 
 export async function seedFeedSources(db: Db, now = new Date()) {
   await sources(db).updateOne({ key: "ndma-sachet-india" }, { $setOnInsert: {
     key: "ndma-sachet-india", name: "NDMA SACHET (all India)", kind: "CAP_RSS", url: "https://sachet.ndma.gov.in/cap_public_website/rss/rss_india.xml",
-    categoryCode: "WEATHER", cityIds: ["AMR"], pollMinutes: 10, active: true, autoDraft: true, seen: [],
+    categoryCode: "WEATHER", cityNames: ["AMR"], pollMinutes: 10, active: true, autoDraft: true, seen: [],
     lastFetchedAt: null, lastSuccessAt: null, lastSourceUpdatedAt: null, fetchStatus: "NEVER", lastError: null, leaseUntil: null, createdAt: now,
   } }, { upsert: true });
 }
 
 /** The account that owns automated drafts. It cannot sign in; a person must still verify and approve. */
-async function systemActor(db: Db, cityId: string, now: Date): Promise<Actor> {
+async function systemActor(db: Db, cityName: string, now: Date): Promise<Actor> {
   const email = "automation@system.local";
-  const r = await db.collection("users").findOneAndUpdate({ email }, { $setOnInsert: { email, name: "NDMA SACHET (automated)", role: "RESEARCHER", cityIds: [], active: false, system: true, createdAt: now } }, { upsert: true, returnDocument: "after" });
-  return { id: String(r!._id), role: "RESEARCHER", cityIds: [cityId] };
+  const r = await db.collection("users").findOneAndUpdate({ email }, { $setOnInsert: { email, name: "NDMA SACHET (automated)", role: "RESEARCHER", cityNames: [], active: false, system: true, createdAt: now } }, { upsert: true, returnDocument: "after" });
+  return { id: String(r!._id), role: "RESEARCHER", cityNames: [cityName] };
 }
 
 async function getText(url: string, timeoutMs = 20_000): Promise<string> {
@@ -89,8 +89,8 @@ export async function pollSource(db: Db, src: FeedSourceDoc, now = new Date(), f
     const key = (e: { id: string; publishedAt: Date | null }) => `${e.id}|${e.publishedAt?.toISOString() ?? ""}`;
     const seen = new Set(src.seen);
     const fresh = entries.filter((e) => !seen.has(key(e)));
-    const cities = (await db.collection("cities").find({ code: { $in: src.cityIds } }).toArray()).map((c): City => ({
-      code: String(c.code), name: String(c.name), state: c.state ? String(c.state) : undefined, tz: String(c.timezone ?? "Asia/Kolkata"), lat: c.lat as number | undefined, lon: c.lon as number | undefined, aliases: Array.isArray(c.aliases) ? c.aliases.map(String) : null,
+    const cities = (await db.collection("cities").find({ name: { $in: src.cityNames } }).toArray()).map((c): City => ({
+      code: String(c.name), name: String(c.name), state: c.state ? String(c.state) : undefined, tz: String(c.timezone ?? "Asia/Kolkata"), lat: c.lat as number | undefined, lon: c.lon as number | undefined, aliases: Array.isArray(c.aliases) ? c.aliases.map(String) : null,
     }));
     const policy = await getPolicy(db, src.categoryCode);
 
@@ -125,12 +125,12 @@ export async function pollSource(db: Db, src: FeedSourceDoc, now = new Date(), f
 }
 
 async function upsertRecord(db: Db, src: FeedSourceDoc, city: City, a: CapAlert, capUrl: string, how: "NAME" | "POLYGON", freshness: number, now: Date, out: PollResult) {
-  const cur = await inbox(db).findOne({ sourceId: src._id, externalId: a.stem, cityId: city.code });
+  const cur = await inbox(db).findOne({ sourceId: src._id, externalId: a.stem, cityName: city.code });
   if (cur && cur.cap.sent >= a.sent) return; // an older or repeated version
 
   const cancelled = a.msgType === "Cancel";
   if (!cur) {
-    const doc: InboxDoc = { _id: new ObjectId(), sourceId: src._id, sourceName: src.name, externalId: a.stem, cityId: city.code, state: cancelled ? "CANCELLED" : "NEW", matchedBy: how, cap: a, capUrl, versions: 1, itemId: null, publicId: null, note: null, createdAt: now, updatedAt: now };
+    const doc: InboxDoc = { _id: new ObjectId(), sourceId: src._id, sourceName: src.name, externalId: a.stem, cityName: city.code, state: cancelled ? "CANCELLED" : "NEW", matchedBy: how, cap: a, capUrl, versions: 1, itemId: null, publicId: null, note: null, createdAt: now, updatedAt: now };
     await inbox(db).insertOne(doc);
     if (!cancelled && src.autoDraft) await draftFor(db, doc, city, freshness, now, out);
     return;
@@ -146,13 +146,13 @@ async function upsertRecord(db: Db, src: FeedSourceDoc, city: City, a: CapAlert,
 
 /** The issuing authority cancelled the warning: a live item is resolved at once, an unpublished one is flagged so nobody approves it. */
 async function withdrawForCancel(db: Db, rec: InboxDoc, now: Date) {
-  const item = await db.collection("city_pulse_items").findOne({ _id: rec.itemId! });
+  const item = await db.collection("city_vibe_items").findOne({ _id: rec.itemId! });
   if (!item) return;
   const live = item.publishedRevisionId && !["RESOLVED", "CANCELLED"].includes((item.liveControl as { incidentStatus: string }).incidentStatus);
   try {
     if (live) {
       // An authoritative cancellation acts as the issuer; it is recorded in the item's history with this reason.
-      await resolve(db, { id: String((await systemActor(db, rec.cityId, now)).id), role: "SUPER_ADMIN", cityIds: [] }, String(item._id), item.lockVersion as number, "Cancelled by the issuing authority (NDMA SACHET)", now);
+      await resolve(db, { id: String((await systemActor(db, rec.cityName, now)).id), role: "SUPER_ADMIN", cityNames: [] }, String(item._id), item.lockVersion as number, "Cancelled by the issuing authority (NDMA SACHET)", now);
       await inbox(db).updateOne({ _id: rec._id }, { $set: { note: "Cancelled by the source: the live alert was withdrawn." } });
     } else {
       await inbox(db).updateOne({ _id: rec._id }, { $set: { note: "Cancelled by the source: do not approve this item." } });
@@ -183,7 +183,7 @@ async function redraftFor(db: Db, rec: InboxDoc, city: City, freshness: number, 
   if (!content || !rec.itemId) return;
   try {
     const actor = await systemActor(db, city.code, now);
-    const item = await db.collection("city_pulse_items").findOne({ _id: rec.itemId });
+    const item = await db.collection("city_vibe_items").findOne({ _id: rec.itemId });
     if (!item) return;
     const { lockVersion } = await editDraft(db, actor, String(rec.itemId), item.lockVersion as number, content, now);
     await submit(db, actor, String(rec.itemId), lockVersion, now);
@@ -207,19 +207,19 @@ export async function pollDueSources(db: Db, now = new Date(), leaseMs = 120_000
 
 // ---------- admin reads and actions ----------
 export const listFeedSources = (db: Db) => sources(db).find().sort({ name: 1 }).toArray();
-export async function listInbox(db: Db, actor: Actor, opts: { state?: InboxState; cityId?: string; severity?: string; q?: string; skip?: number; limit?: number } = {}) {
+export async function listInbox(db: Db, actor: Actor, opts: { state?: InboxState; cityName?: string; severity?: string; q?: string; skip?: number; limit?: number } = {}) {
   const q: Record<string, unknown> = {};
   if (opts.state) q.state = opts.state;
   if (opts.severity) q["cap.severity"] = opts.severity;
-  const own = actor.role !== "SUPER_ADMIN" && actor.cityIds.length ? actor.cityIds : null;
-  if (opts.cityId) q.cityId = own && !own.includes(opts.cityId) ? { $in: [] } : opts.cityId;
-  else if (own) q.cityId = { $in: own };
+  const own = actor.role !== "SUPER_ADMIN" && actor.cityNames.length ? actor.cityNames : null;
+  if (opts.cityName) q.cityName = own && !own.includes(opts.cityName) ? { $in: [] } : opts.cityName;
+  else if (own) q.cityName = { $in: own };
   const term = (opts.q ?? "").trim();
   if (term) { const re = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"); q.$or = [{ "cap.event": re }, { "cap.headline": re }, { "cap.areaDesc": re }, { sourceName: re }]; }
   const [rows, total] = await Promise.all([inbox(db).find(q).sort({ updatedAt: -1, _id: -1 }).skip(opts.skip ?? 0).limit(opts.limit ?? 25).toArray(), inbox(db).countDocuments(q)]);
   return { rows, total };
 }
-export const countInbox = (db: Db, actor: Actor) => inbox(db).countDocuments({ state: "NEW", ...(actor.role !== "SUPER_ADMIN" && actor.cityIds.length ? { cityId: { $in: actor.cityIds } } : {}) });
+export const countInbox = (db: Db, actor: Actor) => inbox(db).countDocuments({ state: "NEW", ...(actor.role !== "SUPER_ADMIN" && actor.cityNames.length ? { cityName: { $in: actor.cityNames } } : {}) });
 
 const canTriage = (a: Actor) => ["RESEARCHER", "CITY_MANAGER", "SUPER_ADMIN"].includes(a.role);
 export async function dismissRecord(db: Db, actor: Actor, id: string, now = new Date()) {
@@ -231,8 +231,8 @@ export async function draftFromRecord(db: Db, actor: Actor, id: string, now = ne
   if (!canTriage(actor)) throw new ForbiddenError("Your role cannot triage the inbox");
   const rec = await inbox(db).findOne({ _id: new ObjectId(id) });
   if (!rec || rec.state !== "NEW") throw new NotFoundError("Record not found or already handled");
-  const c = await db.collection("cities").findOne({ code: rec.cityId });
-  const city: City = { code: rec.cityId, name: String(c?.name ?? rec.cityId), tz: String(c?.timezone ?? "Asia/Kolkata") };
+  const c = await db.collection("cities").findOne({ name: rec.cityName });
+  const city: City = { code: rec.cityName, name: String(c?.name ?? rec.cityName), tz: String(c?.timezone ?? "Asia/Kolkata") };
   const content = capToDraft(rec.cap, city, rec.capUrl, now, (await getPolicy(db, "WEATHER")).freshnessMinutes);
   if (!content) throw new NotFoundError("This event type cannot be turned into a draft automatically");
   const d = await createDraft(db, actor, content, now);

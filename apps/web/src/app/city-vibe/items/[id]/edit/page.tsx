@@ -21,7 +21,7 @@ export default async function EditItem({ params, searchParams }: { params: Promi
   const now = new Date();
   const d = dims(item, draft, statusOf(item, draft, published, now), now);
   const [docs, policies, categories] = await Promise.all([getCities(db), getPolicies(db), loadCategories(db)]);
-  const cities = docs.filter((c) => user.role === "SUPER_ADMIN" || user.cityIds.length === 0 || user.cityIds.includes(c.code)).map((c) => ({ code: c.code, name: c.name, tz: c.timezone }));
+  const cities = docs.filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code)).map((c) => ({ code: c.code, name: c.name, tz: c.timezone }));
   const tz = String((draft.content as Record<string, unknown>).timezone ?? CITY.tz);
   return (
     <ItemEditor action={saveItem} cities={cities} categories={categories} languages={(await getSettings(db)).languages} defaults={toEditorDefaults(draft.content, categories, tz)} error={error} policies={Object.fromEntries(policies)} hidden={{ id, lockVersion: String(item.lockVersion) }}

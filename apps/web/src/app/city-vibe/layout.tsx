@@ -25,18 +25,18 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   after(pollIfWorkerDown);
   const canCreate = ["RESEARCHER", "SUPER_ADMIN"].includes(user.role);
   const manager = ["CITY_MANAGER", "SUPER_ADMIN"].includes(user.role);
-  // One indexed count for the sidebar badge, not a full alert load on every page.
-  const scoped = user.role !== "SUPER_ADMIN" && user.cityIds.length > 0;
+  // One indexed count for the sidebar badge, not a full city vibe load on every page.
+  const scoped = user.role !== "SUPER_ADMIN" && user.cityNames.length > 0;
   const db = await getDb();
   const [waiting, inboxNew] = await Promise.all([
-    db.collection("city_pulse_revisions").countDocuments({ approvalState: "REVIEW", ...(scoped ? { "content.cityId": { $in: user.cityIds } } : {}) }),
-    countInbox(db, { id: user.id, role: user.role, cityIds: user.cityIds }),
+    db.collection("city_vibe_revisions").countDocuments({ approvalState: "REVIEW", ...(scoped ? { "content.cityName": { $in: user.cityNames } } : {}) }),
+    countInbox(db, { id: user.id, role: user.role, cityNames: user.cityNames }),
   ]);
 
   const groups: NavGroup[] = [
     { title: "WORK", items: [
       { href: "/city-vibe", label: "Overview", icon: "overview" },
-      { href: "/city-vibe/items", label: "Alerts", icon: "items" },
+      { href: "/city-vibe/items", label: "City Vibes", icon: "items" },
       { href: "/city-vibe/inbox", label: "Automated inbox", icon: "inbox", badge: inboxNew },
       { href: "/city-vibe/review", label: "Review queue", icon: "review", badge: waiting },
       { href: "/city-vibe/monitoring", label: "Daily checks", icon: "monitoring" },
@@ -53,7 +53,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <div className="min-h-screen md:grid md:grid-cols-[232px_minmax(0,1fr)]">
       <aside id="sidebar" className="peer fixed inset-y-0 left-0 z-50 hidden w-[232px] flex-col overflow-y-auto border-r bg-gradient-to-b from-white from-60% to-[#fbf9ff] px-3 pt-3.5 pb-0 shadow-xl data-[open=true]:flex md:sticky md:top-0 md:flex md:h-screen md:shadow-none">
         <Brand />
-        {canCreate && <Button asChild variant="default" className="mb-2.5 w-full"><Link href="/city-vibe/items/new">+ New alert</Link></Button>}
+        {canCreate && <Button asChild variant="default" className="mb-2.5 w-full"><Link href="/city-vibe/items/new">+ New city vibe</Link></Button>}
         <SideNav groups={groups} />
         <form action={logout} className="sticky bottom-0 -mx-3 mt-3 flex items-center gap-2.5 border-t bg-white/95 px-3 py-3 backdrop-blur">
           <span className="grid size-8 shrink-0 place-items-center rounded-full bg-violet-100 text-xs font-bold text-brand-purple">{initials(user.name)}</span>

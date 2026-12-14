@@ -9,9 +9,9 @@ export interface ImportState {
 /** What each recognised column becomes. Shown to the user before anything is imported. */
 export const FIELD_SPECS: { key: string; label: string; required?: boolean; to: string; rule: string }[] = [
   { key: "city", label: "City", required: true, to: "City", rule: "Matched by name to a city in Settings. Unknown cities are skipped." },
-  { key: "category", label: "Category", required: true, to: "Category", rule: "Must be one of the 8 categories." },
+  { key: "category", label: "Category", required: true, to: "Category", rule: "Must match a category in Settings." },
   { key: "title", label: "Headline", required: true, to: "Title", rule: "Cut to 70 characters." },
-  { key: "ref", label: "ID", to: "Internal notes", rule: "Kept as your reference." },
+  { key: "ref", label: "ID", to: "Reference ID", rule: "Kept as the reference ID on the city vibe, so you can match it back to your sheet." },
   { key: "info", label: "Information", to: "Short text and Description", rule: "First sentences (150 characters) become the short text. The full text (1000 characters) becomes the description." },
   { key: "action", label: "Recommended action", to: "Action for the reader", rule: "Cut to 300 characters." },
   { key: "location", label: "Location / area", to: "Description (“Where: …”)", rule: "Added to the description unless it is just the city name." },

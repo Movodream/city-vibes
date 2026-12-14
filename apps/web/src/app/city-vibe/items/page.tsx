@@ -24,12 +24,12 @@ export default async function Items({ searchParams }: { searchParams: Promise<{ 
   const user = await requireUser();
   const now = new Date();
   const db = await getDb();
-  const [all, categories, cityDocs] = await Promise.all([loadAlertRows(db, user, now, 1000, { cityId: city || undefined, categoryCode: cat || undefined, q }), loadCategories(db), getCities(db)]);
+  const [all, categories, cityDocs] = await Promise.all([loadAlertRows(db, user, now, 1000, { cityName: city || undefined, categoryCode: cat || undefined, q }), loadCategories(db), getCities(db)]);
   const rows = all.map((r) => ({ r, d: dims(r.item, r.draft, r.status, now) })).filter(({ r, d }) =>
     (!q || `${r.shown.title ?? ""} ${r.item.publicId}`.toLowerCase().includes(q.toLowerCase())) &&
-    (!city || r.item.cityId === city) && (!cat || r.item.categoryCode === cat) && (!sub || r.shown.subtypeCode === sub) && (!pub || d.publication.label === pub));
+    (!city || r.item.cityName === city) && (!cat || r.item.categoryCode === cat) && (!sub || r.shown.subtypeCode === sub) && (!pub || d.publication.label === pub));
   const pg = paging(sp, rows.length);
-  const cities = cityDocs.filter((c) => user.role === "SUPER_ADMIN" || user.cityIds.length === 0 || user.cityIds.includes(c.code)).map((c) => c.code);
+  const cities = cityDocs.filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code)).map((c) => c.code);
   const catDef = categories.find((c) => c.code === cat);
   const filtered = Boolean(q || city || (cat && !catDef) || pub || sub);
   const inCat = catDef ? all.filter((r) => r.item.categoryCode === catDef.code).map((r) => ({ r, d: dims(r.item, r.draft, r.status, now) })) : [];
@@ -40,10 +40,10 @@ export default async function Items({ searchParams }: { searchParams: Promise<{ 
   const H = { md: "hidden md:table-cell", lg: "hidden lg:table-cell", xl: "hidden xl:table-cell" };
   return (
     <>
-      <PageHead title={catDef ? catDef.name : "Alerts"} description={catDef ? "Every alert in this category, with the details that matter for it." : "Every alert across all categories. Use the filters to narrow the list."}
-        actions={canCreate ? <><Button asChild variant="outline"><Link href="/city-vibe/items/import">Import from Excel</Link></Button><Button asChild variant="default"><Link href={catDef ? `/city-vibe/items/new?cat=${catDef.code}` : "/city-vibe/items/new"}>{catDef ? `+ New ${catDef.name.toLowerCase()} alert` : "+ New alert"}</Link></Button></> : undefined} />
+      <PageHead title={catDef ? catDef.name : "City Vibes"} description={catDef ? "Every city vibe in this category, with the details that matter for it." : "Every city vibe across all categories. Use the filters to narrow the list."}
+        actions={canCreate ? <><Button asChild variant="outline"><Link href="/city-vibe/items/import">Import from Excel</Link></Button><Button asChild variant="default"><Link href={catDef ? `/city-vibe/items/new?cat=${catDef.code}` : "/city-vibe/items/new"}>{catDef ? `+ New ${catDef.name.toLowerCase()} city vibe` : "+ New city vibe"}</Link></Button></> : undefined} />
       <ErrorBar>{sp.error}</ErrorBar>
-      {all.capped && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Showing the newest 1,000 alerts. Search or use the filters to find older ones.</p>}
+      {all.capped && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Showing the newest 1,000 city vibes. Search or use the filters to find older ones.</p>}
       {catDef && (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Kpi label="Live now" value={inCat.filter(({ d }) => d.publication.label === "Live").length} icon="monitoring" tone="green" />
@@ -71,16 +71,17 @@ export default async function Items({ searchParams }: { searchParams: Promise<{ 
           </FilterBar>
         </div>
         {rows.length === 0 ? (
-          <Empty title={all.length ? "No alerts match these filters" : "No alerts yet"}>{all.length ? "Clear a filter to see more." : canCreate ? "Create the first alert, or wait for the automated inbox to find one." : "Alerts will appear here once they are created."}</Empty>
+          <Empty title={all.length ? "No city vibes match these filters" : "No city vibes yet"}>{all.length ? "Clear a filter to see more." : canCreate ? "Create the first city vibe, or wait for the automated inbox to find one." : "City Vibes will appear here once they are created."}</Empty>
         ) : (
           <Table>
-            <TableHeader><TableRow><TableHead className="w-px" />
-              <TableHead>Alert</TableHead><TableHead className={H.md}>City</TableHead>{cols.map((c) => <TableHead key={c.key} className={H.lg}>{c.label}</TableHead>)}<TableHead className="hidden sm:table-cell">Severity</TableHead><TableHead className={H.lg}>Verification</TableHead>{!catDef && <TableHead className={H.lg}>Approval</TableHead>}<TableHead className={H.xl}>Incident</TableHead><TableHead>Status</TableHead><TableHead className={H.md}>Check by</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead className="w-px" /><TableHead>City Vibes ID</TableHead>
+              <TableHead>City Vibe</TableHead><TableHead className={H.md}>City</TableHead>{cols.map((c) => <TableHead key={c.key} className={H.lg}>{c.label}</TableHead>)}<TableHead className="hidden sm:table-cell">Severity</TableHead><TableHead className={H.lg}>Verification</TableHead>{!catDef && <TableHead className={H.lg}>Approval</TableHead>}<TableHead className={H.xl}>Incident</TableHead><TableHead>Status</TableHead><TableHead className={H.md}>Check by</TableHead></TableRow></TableHeader>
             <TableBody>{slicePage(rows, pg).map(({ r, d }) => (
               <TableRow key={String(r.item._id)}>
                 <TableCell><AlertActions row={r} role={user.role} now={now} back={`/city-vibe/items${sp.cat ? `?cat=${sp.cat}` : ""}`} /></TableCell>
-                <TableCell className="min-w-36 whitespace-normal"><Link className="font-semibold text-sky-700 hover:underline" href={`/city-vibe/items/${r.item._id}`}>{String(r.shown.title ?? "Untitled draft")}</Link><div className="text-xs text-muted-foreground">{r.item.publicId} · {categoryName(r.item.categoryCode)}</div></TableCell>
-                <TableCell className={H.md}>{cityName(r.item.cityId)}</TableCell>
+                <TableCell className="font-mono text-xs font-semibold text-slate-700"><Link className="hover:underline" href={`/city-vibe/items/${r.item._id}`}>{r.item.publicId}</Link></TableCell>
+                <TableCell className="min-w-36 whitespace-normal"><Link className="font-semibold text-sky-700 hover:underline" href={`/city-vibe/items/${r.item._id}`}>{String(r.shown.title ?? "Untitled draft")}</Link><div className="text-xs text-muted-foreground">{categoryName(r.item.categoryCode)}</div></TableCell>
+                <TableCell className={H.md}>{cityName(r.item.cityName)}</TableCell>
                 {catDef && cols.map((c) => <TableCell key={c.key} className={H.lg}>{detailText((r.shown.details as Record<string, unknown> | undefined)?.[c.key])}</TableCell>)}
                 <TableCell className="hidden sm:table-cell"><Tag tone={d.severity.tone}>{d.severity.label}</Tag></TableCell><TableCell className={H.lg}><Tag tone={d.verification.tone}>{d.verification.label}</Tag></TableCell>
                 {!catDef && <TableCell className={H.lg}><Tag tone={d.approval.tone}>{d.approval.label}</Tag></TableCell>}<TableCell className={H.xl}><Tag tone={d.incident.tone}>{d.incident.label}</Tag></TableCell>
@@ -89,7 +90,7 @@ export default async function Items({ searchParams }: { searchParams: Promise<{ 
               </TableRow>))}</TableBody>
           </Table>
         )}
-        <Pager p={pg} noun="alerts" />
+        <Pager p={pg} noun="city vibes" />
       </Card>
     </>
   );

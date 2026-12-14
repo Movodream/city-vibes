@@ -9,7 +9,7 @@ export interface Status { key: string; label: string; hint?: string; tone: Tone;
 const earliestExpiry = (c: RevisionContent) =>
   c.evidence.map((e) => e.expiresAt).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
 
-/** One plain-language status per alert, derived from current data (never from a stored flag). */
+/** One plain-language status per city vibe, derived from current data (never from a stored flag). */
 export function statusOf(item: ItemDoc, draft: RevisionDoc, published: RevisionDoc | undefined, now: Date): Status {
   if (published) {
     const lc = item.liveControl;
@@ -49,7 +49,7 @@ export function statusOf(item: ItemDoc, draft: RevisionDoc, published: RevisionD
 
 export const LIFECYCLE = ["Draft", "Submitted", "Verified", "Approved", "Live", "Resolved"] as const;
 
-/** How far along the lifecycle an alert is (index into LIFECYCLE), plus whether it ended off-path. */
+/** How far along the lifecycle a city vibe is (index into LIFECYCLE), plus whether it ended off-path. */
 // ---- the four independent status dimensions shown as columns (verification, approval, incident, publication) ----
 export type TagTone = "green" | "orange" | "red" | "blue" | "purple" | "gray";
 export interface Dim { label: string; tone: TagTone }

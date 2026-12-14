@@ -6,7 +6,7 @@ const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakart
 
 export const metadata: Metadata = {
   title: "City Vibe — iZhinga",
-  description: "Verify, schedule and publish live city alerts.",
+  description: "Verify, schedule and publish live city vibes.",
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#F7F8FC" };

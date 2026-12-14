@@ -7,4 +7,4 @@ export class ValidationFailed extends Error {
   constructor(public fieldErrors: Record<string, string[]>) { super("VALIDATION_ERROR"); }
 }
 
-export interface Actor { id: string; role: Role; cityIds: string[] }
+export interface Actor { id: string; role: Role; cityNames: string[] }

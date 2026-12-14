@@ -43,14 +43,14 @@ async function assign(fd: FormData) {
   "use server";
   const user = await requireUser();
   let msg = "";
-  try { await createAssignment(await getDb(), user, { staffId: String(fd.get("staffId")), cityId: String(fd.get("cityId")), categoryCode: String(fd.get("categoryCode")), shiftId: String(fd.get("shiftId")) }); } catch (e) { msg = fail(e); }
+  try { await createAssignment(await getDb(), user, { staffId: String(fd.get("staffId")), cityName: String(fd.get("cityName")), categoryCode: String(fd.get("categoryCode")), shiftId: String(fd.get("shiftId")) }); } catch (e) { msg = fail(e); }
   back(msg);
 }
 async function editAssignment(fd: FormData) {
   "use server";
   const user = await requireUser();
   let msg = "";
-  try { await updateAssignment(await getDb(), user, String(fd.get("id")), { cityId: String(fd.get("cityId")), categoryCode: String(fd.get("categoryCode")), shiftId: String(fd.get("shiftId")) }); } catch (e) { msg = fail(e); }
+  try { await updateAssignment(await getDb(), user, String(fd.get("id")), { cityName: String(fd.get("cityName")), categoryCode: String(fd.get("categoryCode")), shiftId: String(fd.get("shiftId")) }); } catch (e) { msg = fail(e); }
   back(msg);
 }
 async function removeAssignment(fd: FormData) {
@@ -84,7 +84,7 @@ export default async function Monitoring({ searchParams }: { searchParams: Promi
     manager ? db.collection("users").find({ active: true, role: { $in: ["RESEARCHER", "VERIFIER"] } }).sort({ name: 1 }).toArray() : Promise.resolve([]),
     getCities(db),
   ]);
-  const myCities = allCities.filter((c) => user.role === "SUPER_ADMIN" || user.cityIds.length === 0 || user.cityIds.includes(c.code));
+  const myCities = allCities.filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code));
   const ids = [...new Set([...board.map((b) => b.assignment.staffId), ...allAssignments.map((a) => a.staffId)])].filter(ObjectId.isValid);
   const names = new Map((await db.collection("users").find({ _id: { $in: ids.map((i) => new ObjectId(i)) } }).toArray()).map((u) => [String(u._id), String(u.name)]));
 
@@ -92,7 +92,7 @@ export default async function Monitoring({ searchParams }: { searchParams: Promi
     const c = [...(b.log?.checks ?? [])].reverse().find((x) => x.sourceId === String(s._id));
     return { b, s, c, key: (c?.result ?? "PENDING") as CheckResult | "PENDING" };
   }));
-  const shown = lines.filter((l) => (!sp.city || l.b.assignment.cityId === sp.city) && (!sp.result || l.key === sp.result));
+  const shown = lines.filter((l) => (!sp.city || l.b.assignment.cityName === sp.city) && (!sp.result || l.key === sp.result));
   const pg = paging(sp, shown.length);
   const apg = paging(sp, allAssignments.length, "a");
   const ok = lines.filter((l) => l.key === "UPDATE_FOUND" || l.key === "NO_RELEVANT_UPDATE").length;
@@ -115,7 +115,7 @@ export default async function Monitoring({ searchParams }: { searchParams: Promi
       <Card flush>
         <div className="px-3 pt-3"><FilterBar>
           <FilterDate name="date" value={date} />
-          <FilterSelect name="city" value={sp.city ?? ""} label="City" options={[["", "All cities"], ...[...new Set(board.map((b) => b.assignment.cityId))].map((c) => [c, cityName(c)] as [string, string])]} />
+          <FilterSelect name="city" value={sp.city ?? ""} label="City" options={[["", "All cities"], ...[...new Set(board.map((b) => b.assignment.cityName))].map((c) => [c, cityName(c)] as [string, string])]} />
           <FilterSelect name="result" value={sp.result ?? ""} label="Result" options={[["", "All results"], ["PENDING", "Still to do"], ...CHECK_RESULTS.map((r) => [r, RESULT_LABEL[r]] as [string, string])]} />
         </FilterBar></div>
         {board.length === 0 ? <Empty title="No shifts assigned">{manager ? "Assign a person to a city, category and shift below." : "Ask your city manager to assign you a shift."}</Empty>
@@ -125,13 +125,13 @@ export default async function Monitoring({ searchParams }: { searchParams: Promi
             <TableBody>{slicePage(shown, pg).map(({ b, s, c, key }) => (
               <TableRow key={`${b.assignment._id}-${s._id}`}>
                 <TableCell>{isToday && !b.done ? (
-                  <Pop label="Log check" title="Log a check" description={`${s.name} · ${cityName(b.assignment.cityId)}`} variant="default">
+                  <Pop label="Log check" title="Log a check" description={`${s.name} · ${cityName(b.assignment.cityName)}`} variant="default">
                     <form action={check} className="grid gap-3">
                       <input type="hidden" name="assignmentId" value={String(b.assignment._id)} /><input type="hidden" name="sourceId" value={String(s._id)} />
                       <Field label="What did you find?"><NativeSelect name="result" defaultValue="NO_RELEVANT_UPDATE">{CHECK_RESULTS.map((r) => <option key={r} value={r}>{RESULT_LABEL[r]}</option>)}</NativeSelect></Field>
                       <Field label="Notes (optional)"><Input name="notes" /></Field><Button variant="default">Save check</Button>
                     </form></Pop>) : <span className="text-xs text-muted-foreground">{b.done ? "Log complete" : "—"}</span>}</TableCell>
-                <TableCell className="hidden lg:table-cell">{cityName(b.assignment.cityId)}</TableCell><TableCell className="hidden md:table-cell">{categoryName(b.assignment.categoryCode)}</TableCell><TableCell>{SHIFT_LABEL[b.assignment.shiftId as ShiftId]}</TableCell>
+                <TableCell className="hidden lg:table-cell">{cityName(b.assignment.cityName)}</TableCell><TableCell className="hidden md:table-cell">{categoryName(b.assignment.categoryCode)}</TableCell><TableCell>{SHIFT_LABEL[b.assignment.shiftId as ShiftId]}</TableCell>
                 <TableCell className="hidden lg:table-cell">{names.get(b.assignment.staffId) ?? "Unassigned"}</TableCell>
                 <TableCell>{s.name}{s.mandatory && <> <Tag tone="purple">Required</Tag></>}</TableCell>
                 <TableCell><Tag tone={RTAG[key]}>{key === "PENDING" ? "Still to do" : RESULT_LABEL[key]}</Tag></TableCell><TableCell className="hidden md:table-cell">{c ? hm(c.checkedAt) : "—"}</TableCell>
@@ -169,9 +169,9 @@ export default async function Monitoring({ searchParams }: { searchParams: Promi
                 <div className="flex gap-1.5">
                   <form action={toggle}><input type="hidden" name="id" value={String(a._id)} /><input type="hidden" name="active" value={a.active ? "0" : "1"} />
                     <Button variant="outline" size="sm">{a.active ? "Pause" : "Restore"}</Button></form>
-                  <Pop label="View" title={names.get(a.staffId) ?? "Assignment"} description="Assignment details"><Details items={[["Person", names.get(a.staffId) ?? "Unknown"], ["City", cityName(a.cityId)], ["Category", categoryName(a.categoryCode)], ["Shift", SHIFT_LABEL[a.shiftId as ShiftId]], ["Status", a.active ? "Active" : "Paused"]]} /></Pop>
+                  <Pop label="View" title={names.get(a.staffId) ?? "Assignment"} description="Assignment details"><Details items={[["Person", names.get(a.staffId) ?? "Unknown"], ["City", cityName(a.cityName)], ["Category", categoryName(a.categoryCode)], ["Shift", SHIFT_LABEL[a.shiftId as ShiftId]], ["Status", a.active ? "Active" : "Paused"]]} /></Pop>
                   <Pop label="Edit" title="Edit assignment"><form action={editAssignment} className="grid gap-3"><input type="hidden" name="id" value={String(a._id)} />
-                    <Field label="City"><NativeSelect name="cityId" defaultValue={a.cityId}>{myCities.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</NativeSelect></Field>
+                    <Field label="City"><NativeSelect name="cityName" defaultValue={a.cityName}>{myCities.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</NativeSelect></Field>
                     <Field label="Category"><NativeSelect name="categoryCode" defaultValue={a.categoryCode}>{categories.filter((c) => c.active || c.code === a.categoryCode).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</NativeSelect></Field>
                     <Field label="Shift"><NativeSelect name="shiftId" defaultValue={a.shiftId}>{SHIFTS.map((s) => <option key={s} value={s}>{SHIFT_LABEL[s]}</option>)}</NativeSelect></Field>
                     <Button variant="default">Save changes</Button></form></Pop>
@@ -185,7 +185,7 @@ export default async function Monitoring({ searchParams }: { searchParams: Promi
           <Card title="Assign work">
             <form action={assign} className="grid gap-3">
               <Field label="Person"><NativeSelect name="staffId" required><option value="">Choose…</option>{staff.map((s) => <option key={String(s._id)} value={String(s._id)}>{String(s.name)}</option>)}</NativeSelect></Field>
-              <Field label="City"><NativeSelect name="cityId">{myCities.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</NativeSelect></Field>
+              <Field label="City"><NativeSelect name="cityName">{myCities.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</NativeSelect></Field>
               <Field label="Category"><NativeSelect name="categoryCode">{categories.filter((c) => c.active).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</NativeSelect></Field>
               <Field label="Shift"><NativeSelect name="shiftId">{SHIFTS.map((s) => <option key={s} value={s}>{SHIFT_LABEL[s]}</option>)}</NativeSelect></Field>
               <Button variant="default">Assign</Button>

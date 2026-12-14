@@ -25,7 +25,7 @@ export async function createStaff(db: Db, actor: Actor, input: { email: string; 
   if (Object.keys(errors).length) throw new ValidationFailed(errors);
   try {
     await db.collection("users").insertOne({
-      email, name: input.name.trim(), role: input.role, cityIds: [], active: true, // an empty list means every city
+      email, name: input.name.trim(), role: input.role, cityNames: [], active: true, // an empty list means every city
       passwordHash: await hashPassword(input.password), createdAt: now, createdBy: actor.id,
     });
   } catch (e) {

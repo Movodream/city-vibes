@@ -98,11 +98,11 @@ export async function deleteCategory(db: Db, actor: Actor, code: string) {
   if (!cur) throw new NotFoundError("Category not found");
   if (cur.builtin) throw new ValidationFailed({ category: ["The eight standard categories can’t be deleted. Turn this one off instead."] });
   const [items, sources, feeds, ctrls, assigns] = await Promise.all([
-    db.collection("city_pulse_items").countDocuments({ categoryCode: code }), db.collection("source_registry").countDocuments({ categoryCode: code }),
+    db.collection("city_vibe_items").countDocuments({ categoryCode: code }), db.collection("source_registry").countDocuments({ categoryCode: code }),
     db.collection("feed_sources").countDocuments({ categoryCode: code }), db.collection("emergency_controls").countDocuments({ categoryCode: code }), db.collection("assignments").countDocuments({ categoryCode: code }),
   ]);
   const used = items + sources + feeds + ctrls + assigns;
-  if (used) throw new ValidationFailed({ category: [`${used} alert${used > 1 ? "s, sources or assignments use" : ", source or assignment uses"} this category, so it can’t be deleted. Turn it off instead.`] });
+  if (used) throw new ValidationFailed({ category: [`${used} city vibe${used > 1 ? "s, sources or assignments use" : ", source or assignment uses"} this category, so it can’t be deleted. Turn it off instead.`] });
   await col(db).deleteOne({ code });
   await db.collection("category_policies").deleteOne({ categoryCode: code });
   cache = null;

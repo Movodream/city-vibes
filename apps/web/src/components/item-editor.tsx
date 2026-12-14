@@ -52,8 +52,8 @@ export function ItemEditor({ action, cities, categories, languages, defaults, hi
   const catDef = categories.find((c) => c.code === cat) ?? categories[0]!;
   const pol = policies[cat];
   const endLabel = pol?.expiry === "OFFER_VALIDITY" ? "Offer validity end *" : pol?.expiry === "EVENT_END" ? "Event end *" : "Expected incident end";
-  const adding = s("cityId") === NEW_CITY;
-  const city = adding ? { code: NEW_CITY, name: s("newCityName"), tz: "Asia/Kolkata" } : (cities.find((c) => c.code === s("cityId")) ?? cities[0]);
+  const adding = s("cityName") === NEW_CITY;
+  const city = adding ? { code: NEW_CITY, name: s("newCityName"), tz: "Asia/Kolkata" } : (cities.find((c) => c.code === s("cityName")) ?? cities[0]);
   const tzTag = city?.tz === "Asia/Kolkata" ? "IST" : (city?.tz ?? "");
 
   const input = (name: string, label: string, o: { type?: string; hint?: string; full?: boolean; max?: number } = {}) => (
@@ -65,7 +65,7 @@ export function ItemEditor({ action, cities, categories, languages, defaults, hi
     <Field label={label} full><Textarea name={name} value={s(name)} onChange={set(name)} maxLength={max} rows={3} /></Field>
   );
   const select = (name: string, label: string, opts: [string, string][], o: { full?: boolean } = {}) => (
-    <Field label={label} full={o.full}><NativeSelect name={name} value={s(name)} onChange={set(name)}>{opts.map(([val, l]) => <option key={val} value={val}>{l}</option>)}</NativeSelect></Field>
+    <Field label={label} full={o.full}><NativeSelect name={name} value={s(name)} onChange={set(name)}>{!s(name) && <option value="">Choose…</option>}{opts.map(([val, l]) => <option key={val} value={val}>{l}</option>)}</NativeSelect></Field>
   );
 
   const identityOk = Boolean(s("title") && s("flashText") && s("description") && s("subtype"));
@@ -106,11 +106,11 @@ export function ItemEditor({ action, cities, categories, languages, defaults, hi
           <section hidden={step !== 0}>
             <h2 className={h2}>What is happening?</h2>
             <FieldGrid>
-              <Field label="City *"><NativeSelect name="cityId" value={s("cityId")} onChange={(e) => { set("cityId")(e); const c = cities.find((x) => x.code === e.target.value); if (c) setV((p) => ({ ...p, timezone: c.tz })); }}>
+              <Field label="City *"><NativeSelect name="cityName" value={s("cityName")} onChange={(e) => { set("cityName")(e); const c = cities.find((x) => x.code === e.target.value); if (c) setV((p) => ({ ...p, timezone: c.tz })); }}>
                 {cities.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}<option value={NEW_CITY}>+ Add a new city…</option></NativeSelect></Field>
               {adding && (
                 <div className="grid gap-3 rounded-lg border border-dashed border-brand-purple/50 bg-violet-50/40 p-3 sm:col-span-2 sm:grid-cols-2">
-                  <p className="text-xs text-muted-foreground sm:col-span-2">The city is saved when you save this alert, and then appears in the dropdown for everyone.</p>
+                  <p className="text-xs text-muted-foreground sm:col-span-2">The city is saved when you save this city vibe, and then appears in the dropdown for everyone.</p>
                   {input("newCityName", "City name *")}
                   {input("newCityState", "State *")}
                   {input("newCityLat", "Latitude (optional)", { type: "number", hint: "Helps match official weather alerts by map location" })}
@@ -123,6 +123,7 @@ export function ItemEditor({ action, cities, categories, languages, defaults, hi
                 <option value="">Choose…</option>{catDef.subtypes.map((n) => <option key={n} value={n}>{n}</option>)}</NativeSelect></Field>
               <Field label="Language"><NativeSelect name="language" value={s("language")} onChange={set("language")}>{[...new Set([...languages, s("language")])].filter(Boolean).map((l) => <option key={l}>{l}</option>)}</NativeSelect></Field>
               <Field label="Headline * (up to 70 characters)" full><Input name="title" value={s("title")} onChange={set("title")} maxLength={70} /></Field>
+              {input("externalRef", "Reference ID (optional)", { max: 60, hint: "Your own ID for this city vibe, for example the ID from your Excel sheet." })}
               {area("flashText", "Short text * (up to 150 characters)", 150)}
               {area("description", "Full description * (up to 1,000 characters)", 1000)}
               {area("actionText", "What should people do? (optional)", 300)}
@@ -151,12 +152,12 @@ export function ItemEditor({ action, cities, categories, languages, defaults, hi
               {input("incidentStart", "Starts *", { type: "datetime-local" })}
               {input("expectedEnd", endLabel.replace("Expected incident end", "Expected end"), { type: "datetime-local" })}
               {input("expectedEndReason", "Why is the end unknown?", { hint: "Only needed when there is no expected end" })}
-              {input("reviewDueAt", "Check again by *", { type: "datetime-local", hint: "The alert hides if it is not re-checked by then" })}
+              {input("reviewDueAt", "Check again by *", { type: "datetime-local", hint: "The city vibe hides if it is not re-checked by then" })}
               <Field label="Timezone"><NativeSelect name="timezone" value={s("timezone")} onChange={set("timezone")}>
                 {[...new Set([...cities.map((c) => c.tz), s("timezone")])].map((t) => <option key={t}>{t}</option>)}</NativeSelect></Field>
             </FieldGrid>
             <div className="mt-5 mb-2 flex items-center justify-between gap-3">
-              <div><h2 className="text-base font-bold">When customers see it</h2><p className="text-xs text-muted-foreground">Add one or more time windows. Outside them, the alert stays hidden.</p></div>
+              <div><h2 className="text-base font-bold">When customers see it</h2><p className="text-xs text-muted-foreground">Add one or more time windows. Outside them, the city vibe stays hidden.</p></div>
               <Button variant="outline" size="sm" type="button" onClick={() => setWins((w) => [...w, { s: "", e: "" }])} disabled={wins.length >= 20}>+ Add window</Button>
             </div>
             {wins.map((w, i) => (
@@ -172,7 +173,7 @@ export function ItemEditor({ action, cities, categories, languages, defaults, hi
             <h2 className={h2}>How should it look?</h2>
             <FieldGrid>
               {select("severity", "Severity", SEVERITY_OPTS)}
-              <Field label="Priority"><NativeSelect name="priority" value={s("priority")} onChange={set("priority")}>{PRIORITY_OPTS.map((p) => <option key={p}>{p}</option>)}</NativeSelect></Field>
+              <Field label="Priority"><NativeSelect name="priority" value={s("priority")} onChange={set("priority")}>{!s("priority") && <option value="">Choose…</option>}{PRIORITY_OPTS.map((p) => <option key={p}>{p}</option>)}</NativeSelect></Field>
               {select("audience", "Who sees it", AUDIENCE_OPTS)}
             </FieldGrid>
           </section>

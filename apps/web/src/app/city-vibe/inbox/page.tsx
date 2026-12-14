@@ -29,7 +29,7 @@ async function fetchNow() {
     const r = await pollSource(db, s);
     fetched += r.fetched; relevant += r.relevant; drafted += r.drafted; error ||= r.error ?? "";
   }
-  back(error ? { error: `Could not read the source: ${error}` } : { ok: `Checked ${fetched} new alerts: ${relevant} for your cities, ${drafted} sent to review.` });
+  back(error ? { error: `Could not read the source: ${error}` } : { ok: `Checked ${fetched} new warnings: ${relevant} for your cities, ${drafted} sent to review.` });
 }
 async function dismiss(fd: FormData) {
   "use server";
@@ -58,11 +58,11 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   const sp = await searchParams;
   const db = await getDb();
   const size = paging(sp, 0).size;
-  const f = { state: (["NEW", "DRAFTED", "DISMISSED", "CANCELLED"].includes(sp.state ?? "") ? sp.state : undefined) as InboxState | undefined, cityId: sp.city || undefined, severity: sp.sev || undefined, q: sp.q || undefined };
+  const f = { state: (["NEW", "DRAFTED", "DISMISSED", "CANCELLED"].includes(sp.state ?? "") ? sp.state : undefined) as InboxState | undefined, cityName: sp.city || undefined, severity: sp.sev || undefined, q: sp.q || undefined };
   const first = await listInbox(db, user, { ...f, skip: 0, limit: 1 });
   const pg = paging(sp, first.total);
   const [{ rows }, sources, cityDocs] = await Promise.all([listInbox(db, user, { ...f, skip: pg.skip, limit: size }), listFeedSources(db), getCities(db)]);
-  const mine = cityDocs.filter((c) => user.role === "SUPER_ADMIN" || user.cityIds.length === 0 || user.cityIds.includes(c.code));
+  const mine = cityDocs.filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code));
   const filtered = Object.values(f).some(Boolean);
   const now = new Date();
   const manager = ["CITY_MANAGER", "SUPER_ADMIN"].includes(user.role);
@@ -71,16 +71,16 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
   return (
     <>
       <PageHead title="Automated inbox" description="Official weather warnings found automatically. Create a draft to send one through review, or dismiss it."
-        actions={manager ? <form action={fetchNow}><Button variant="outline">Check for new alerts</Button></form> : undefined} />
+        actions={manager ? <form action={fetchNow}><Button variant="outline">Check for new warnings</Button></form> : undefined} />
       <ErrorBar>{sp.error}</ErrorBar>
       <OkBar>{sp.ok}</OkBar>
 
-      <Card title="Where alerts come from" flush action={manager ? <Button asChild variant="outline" size="sm"><Link href="/city-vibe/masters?tab=Sources">Manage sources</Link></Button> : undefined}>
+      <Card title="Where official warnings come from" flush action={manager ? <Button asChild variant="outline" size="sm"><Link href="/city-vibe/masters?tab=Sources">Manage sources</Link></Button> : undefined}>
         <Table>
-          <TableHeader><TableRow><TableHead>Source</TableHead><TableHead>Status</TableHead><TableHead className="hidden md:table-cell">Last checked</TableHead><TableHead className="hidden lg:table-cell">Newest alert</TableHead><TableHead className="hidden lg:table-cell">Checks every</TableHead></TableRow></TableHeader>
+          <TableHeader><TableRow><TableHead>Source</TableHead><TableHead>Status</TableHead><TableHead className="hidden md:table-cell">Last checked</TableHead><TableHead className="hidden lg:table-cell">Newest warning</TableHead><TableHead className="hidden lg:table-cell">Checks every</TableHead></TableRow></TableHeader>
           <TableBody>{sources.map((s) => (
             <TableRow key={String(s._id)}>
-              <TableCell className="min-w-40 whitespace-normal"><strong>{s.name}</strong><div className="text-xs text-muted-foreground">{s.cityIds.length >= 11 ? "All go-live cities" : s.cityIds.map(cityName).join(", ")}</div></TableCell>
+              <TableCell className="min-w-40 whitespace-normal"><strong>{s.name}</strong><div className="text-xs text-muted-foreground">{s.cityNames.length >= 11 ? "All go-live cities" : s.cityNames.map(cityName).join(", ")}</div></TableCell>
               <TableCell className="whitespace-normal">{!s.active ? <Tag tone="gray">Off</Tag> : s.fetchStatus === "OK" ? <Tag tone="green">Working</Tag> : s.fetchStatus === "FAILED" ? <Tag tone="red">Not working</Tag> : <Tag tone="gray">Not checked yet</Tag>}
                 {s.lastError && <div className="mt-1 text-xs text-rose-700">{s.lastError}</div>}</TableCell>
               <TableCell className="hidden md:table-cell">{s.lastFetchedAt ? ago(s.lastFetchedAt, now) : "—"}</TableCell>
@@ -90,7 +90,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
         </Table>
       </Card>
 
-      <Card title="Alerts found for your cities" className="mt-4" flush>
+      <Card title="Warnings found for your cities" className="mt-4" flush>
         <div className="px-4 pt-3"><FilterBar>
           <FilterSearch name="q" value={sp.q ?? ""} placeholder="Search warning, area or source" />
           <FilterSelect name="state" value={f.state ?? ""} label="Status" options={[["", "Any status"], ...Object.entries(STATE).map(([k, v]) => [k, v.label] as [string, string])]} />
@@ -100,14 +100,14 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
         </FilterBar></div>
         {rows.length === 0 ? <Empty title={filtered ? "No warnings match these filters" : "No alerts found yet"}>{filtered ? "Try different filters or clear them." : "New warnings from the sources above appear here within a few minutes."}</Empty> : (
           <Table>
-            <TableHeader><TableRow><TableHead className="w-px" /><TableHead>Alert</TableHead><TableHead className="hidden sm:table-cell">Severity</TableHead><TableHead className="hidden lg:table-cell">Area</TableHead><TableHead className="hidden md:table-cell">Valid until</TableHead><TableHead className="hidden sm:table-cell">Status</TableHead></TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead className="w-px" /><TableHead>Warning</TableHead><TableHead className="hidden sm:table-cell">Severity</TableHead><TableHead className="hidden lg:table-cell">Area</TableHead><TableHead className="hidden md:table-cell">Valid until</TableHead><TableHead className="hidden sm:table-cell">Status</TableHead></TableRow></TableHeader>
             <TableBody>{rows.map((r) => {
               const st = STATE[r.state]!; const over = r.cap.expires && r.cap.expires < now;
               return (
                 <TableRow key={String(r._id)}>
                 <TableCell className="whitespace-normal">
                     <div className="flex flex-wrap justify-start gap-1.5">
-                      <Pop label="View" title={r.cap.event} description={`${r.cap.sender} · ${cityName(r.cityId)}`} size="md">
+                      <Pop label="View" title={r.cap.event} description={`${r.cap.sender} · ${cityName(r.cityName)}`} size="md">
                         <div className="grid gap-4">
                           <Details items={[["Headline", r.cap.headline], ["Severity", r.cap.severity], ["Urgency", r.cap.urgency], ["Certainty", r.cap.certainty], ["Area", r.cap.areaDesc], ["Sent", r.cap.sent.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })], ["Expires", r.cap.expires ? r.cap.expires.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : ""], ["Found by", r.matchedBy === "POLYGON" ? "Map area" : "City name"]]} />
                           <Details items={[["What is happening", r.cap.description], ["What to do", r.cap.instruction]]} />
@@ -135,7 +135,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<{ 
             })}</TableBody>
           </Table>
         )}
-        <Pager p={pg} noun="alerts" />
+        <Pager p={pg} noun="warnings" />
       </Card>
     </>
   );

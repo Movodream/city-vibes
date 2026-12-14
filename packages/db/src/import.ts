@@ -21,7 +21,7 @@ export interface ImportOutcome { key: string; status: "created" | "duplicate" | 
 
 /** Creates one DRAFT per row. Nothing is submitted or published; people still verify and approve each one. */
 export async function importDrafts(db: Db, actor: Actor, items: { key: string; content: Record<string, unknown> }[], now = new Date()): Promise<ImportOutcome[]> {
-  if (!["RESEARCHER", "SUPER_ADMIN"].includes(actor.role)) throw new ForbiddenError("Only a researcher can import alerts");
+  if (!["RESEARCHER", "SUPER_ADMIN"].includes(actor.role)) throw new ForbiddenError("Only a researcher can import city vibes");
   await ensure(db);
   const out: ImportOutcome[] = [];
   for (const it of items) {

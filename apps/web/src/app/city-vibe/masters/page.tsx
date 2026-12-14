@@ -41,18 +41,18 @@ async function run(tab: string, ok: string, f: (u: Awaited<ReturnType<typeof req
 }
 const num = (v: FormDataEntryValue | null) => (String(v ?? "").trim() === "" ? null : Number(v));
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "");
-const cityIdsOf = (fd: FormData) => fd.getAll("cityIds").map(String);
+const cityNamesOf = (fd: FormData) => fd.getAll("cityNames").map(String);
 
 async function addCity(fd: FormData) { "use server"; await run("Cities", "City added.", (u, db) => createCity(db, u, { name: str(fd, "name"), state: str(fd, "state"), lat: num(fd.get("lat")), lon: num(fd.get("lon")), aliases: str(fd, "aliases") })); }
 async function editCity(fd: FormData) { "use server"; await run("Cities", "City updated.", (u, db) => updateCity(db, u, str(fd, "code"), { name: str(fd, "name"), state: str(fd, "state"), lat: num(fd.get("lat")), lon: num(fd.get("lon")), aliases: str(fd, "aliases") })); }
 async function removeCity(fd: FormData) { "use server"; await run("Cities", "City deleted.", (u, db) => deleteCity(db, u, str(fd, "code"))); }
 
-async function addSource(fd: FormData) { "use server"; await run("Sources", "Source added.", (u, db) => createSource(db, u, { name: str(fd, "name"), issuer: str(fd, "issuer"), url: str(fd, "url") || undefined, categoryCode: str(fd, "categoryCode"), cityIds: cityIdsOf(fd), mandatory: fd.get("mandatory") === "on" })); }
-async function editSource(fd: FormData) { "use server"; await run("Sources", "Source updated.", (u, db) => updateSource(db, u, str(fd, "id"), { name: str(fd, "name"), issuer: str(fd, "issuer"), url: str(fd, "url") || undefined, categoryCode: str(fd, "categoryCode"), mandatory: fd.get("mandatory") === "on", cityIds: cityIdsOf(fd) })); }
+async function addSource(fd: FormData) { "use server"; await run("Sources", "Source added.", (u, db) => createSource(db, u, { name: str(fd, "name"), issuer: str(fd, "issuer"), url: str(fd, "url") || undefined, categoryCode: str(fd, "categoryCode"), cityNames: cityNamesOf(fd), mandatory: fd.get("mandatory") === "on" })); }
+async function editSource(fd: FormData) { "use server"; await run("Sources", "Source updated.", (u, db) => updateSource(db, u, str(fd, "id"), { name: str(fd, "name"), issuer: str(fd, "issuer"), url: str(fd, "url") || undefined, categoryCode: str(fd, "categoryCode"), mandatory: fd.get("mandatory") === "on", cityNames: cityNamesOf(fd) })); }
 async function removeSource(fd: FormData) { "use server"; await run("Sources", "Source deleted.", (u, db) => deleteSource(db, u, str(fd, "id"))); }
 async function toggleSource(fd: FormData) { "use server"; await run("Sources", "Saved.", (u, db) => setSourceActive(db, u, str(fd, "id"), fd.get("active") === "1")); }
 
-const feedInput = (fd: FormData) => ({ name: str(fd, "name"), url: str(fd, "url"), cityIds: cityIdsOf(fd), pollMinutes: Number(fd.get("pollMinutes")), autoDraft: fd.get("autoDraft") === "on" });
+const feedInput = (fd: FormData) => ({ name: str(fd, "name"), url: str(fd, "url"), cityNames: cityNamesOf(fd), pollMinutes: Number(fd.get("pollMinutes")), autoDraft: fd.get("autoDraft") === "on" });
 async function addFeed(fd: FormData) { "use server"; await run("Sources", "Automatic source added. It is checked within a few minutes.", (u, db) => createFeedSource(db, u, feedInput(fd))); }
 async function editFeed(fd: FormData) { "use server"; await run("Sources", "Automatic source updated.", (u, db) => updateFeedSource(db, u, str(fd, "id"), feedInput(fd))); }
 async function removeFeed(fd: FormData) { "use server"; await run("Sources", "Automatic source deleted.", (u, db) => deleteFeedSource(db, u, str(fd, "id"))); }
@@ -68,7 +68,7 @@ async function saveGeneral(fd: FormData) { "use server"; await run("General", "S
 
 async function savePolicyAction(fd: FormData) {
   "use server";
-  await run("Categories", "Rules saved.", (u, db) => savePolicy(db, { id: u.id, role: u.role, cityIds: u.cityIds }, {
+  await run("Categories", "Rules saved.", (u, db) => savePolicy(db, { id: u.id, role: u.role, cityNames: u.cityNames }, {
     categoryCode: str(fd, "categoryCode"), icon: str(fd, "icon"), expiry: str(fd, "expiry"), verification: str(fd, "verification"),
     urgency: str(fd, "urgency"), freshnessMinutes: Number(fd.get("freshnessMinutes")),
   }));
@@ -80,7 +80,7 @@ function CityChecks({ cities, selected }: { cities: City[]; selected?: string[] 
     <fieldset className="grid gap-1.5">
       <legend className="mb-1.5 text-xs font-semibold">Cities</legend>
       <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-        {cities.map((c) => <label key={c.code} className="flex items-center gap-2 text-sm"><input type="checkbox" name="cityIds" value={c.code} defaultChecked={!selected || selected.includes(c.code)} className="size-4 accent-[#7C5CFF]" />{c.name}</label>)}
+        {cities.map((c) => <label key={c.code} className="flex items-center gap-2 text-sm"><input type="checkbox" name="cityNames" value={c.code} defaultChecked={!selected || selected.includes(c.code)} className="size-4 accent-[#7C5CFF]" />{c.name}</label>)}
       </div>
     </fieldset>
   );
@@ -98,7 +98,7 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
   const tab = TABS.includes(sp.tab ?? "") ? sp.tab! : "Cities";
   const db = await getDb();
   const [cities, manual, feeds, policies, categories, settings] = await Promise.all([getCities(db), listSources(db), listFeedSources(db), getPolicies(db), loadCategories(db), getSettings(db)]);
-  const mine = cities.filter((c) => user.role === "SUPER_ADMIN" || user.cityIds.length === 0 || user.cityIds.includes(c.code));
+  const mine = cities.filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code));
   // Search and filters for each table. Every table has its own parameter names so they do not clash.
   const f = (k: string) => sp[k] ?? "";
   const has = (k: string, ...texts: (string | undefined)[]) => { const t = f(k).trim().toLowerCase(); return !t || texts.some((x) => (x ?? "").toLowerCase().includes(t)); };
@@ -114,7 +114,7 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
   const cityForm = (c?: City) => (
     <>
       {c && <input type="hidden" name="code" value={c.code} />}
-      <Field label="City name"><Input name="name" required defaultValue={c?.name} placeholder="Chandigarh" /></Field>
+      <Field label="City name" hint={c ? "The name is the city’s ID in the app and the database, so it can’t be changed. Delete the city and add it again to correct it." : "Use the full name. This is exactly what the mobile app shows and receives."}><Input name="name" required defaultValue={c?.name} placeholder="Chandigarh" readOnly={Boolean(c)} className={c ? "bg-slate-50 text-muted-foreground" : undefined} /></Field>
       <Field label="State"><Input name="state" required defaultValue={c?.state} /></Field>
       <Field label="Latitude (optional)" hint="Helps match official weather alerts by map location"><Input name="lat" type="number" step="any" defaultValue={c?.lat ?? ""} /></Field>
       <Field label="Longitude (optional)"><Input name="lon" type="number" step="any" defaultValue={c?.lon ?? ""} /></Field>
@@ -125,10 +125,10 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
     <>
       {c && <input type="hidden" name="code" value={c.code} />}
       <Field label="Category name"><Input name="name" required minLength={2} maxLength={40} defaultValue={c?.name} placeholder="Festivals & Fairs" /></Field>
-      <Field label="Types, one per line" hint="The choices people pick from when creating an alert in this category. Renaming a type does not change alerts already created."><Textarea name="subtypes" required rows={6} defaultValue={c?.subtypes.join("\n")} placeholder={"Street fair\nTemple festival"} /></Field>
+      <Field label="Types, one per line" hint="The choices people pick from when creating a city vibe in this category. Renaming a type does not change city vibes already created."><Textarea name="subtypes" required rows={6} defaultValue={c?.subtypes.join("\n")} placeholder={"Street fair\nTemple festival"} /></Field>
       {c && FIELDS_LOCKED(c.code)
         ? <p className="rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">The extra details for this category are checked by a fixed rule, so they can’t be changed.</p>
-        : <Field label="Extra details to ask for, one per line" hint="Optional. Each line becomes a text box on the alert form. Renaming one starts a new box, so old answers stay with old alerts."><Textarea name="fields" rows={5} defaultValue={c?.fields.map((f) => f.label).join("\n")} placeholder={"Organiser\nEntry fee"} /></Field>}
+        : <Field label="Extra details to ask for, one per line" hint="Optional. Each line becomes a text box on the city vibe form. Renaming one starts a new box, so old answers stay with old city vibes."><Textarea name="fields" rows={5} defaultValue={c?.fields.map((f) => f.label).join("\n")} placeholder={"Organiser\nEntry fee"} /></Field>}
     </>
   );
   const manualForm = (s?: (typeof manual)[number]) => (
@@ -138,7 +138,7 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
       <Field label="Issued by"><Input name="issuer" required defaultValue={s?.issuer} /></Field>
       <Field label="Link" hint="Optional. Must start with http or https."><Input name="url" type="url" defaultValue={s?.url ?? ""} /></Field>
       <Field label="Category"><CategorySelect value={s?.categoryCode} categories={categories} /></Field>
-      <CityChecks cities={mine} selected={s?.cityIds} />
+      <CityChecks cities={mine} selected={s?.cityNames} />
       <Label className="items-center justify-between rounded-lg border p-2.5 text-sm font-semibold"><span>Checked every shift</span><Switch name="mandatory" defaultChecked={s?.mandatory} /></Label>
     </>
   );
@@ -147,7 +147,7 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
       {s && <input type="hidden" name="id" value={String(s._id)} />}
       <Field label="Name"><Input name="name" required defaultValue={s?.name} placeholder="NDMA SACHET: Punjab" /></Field>
       <Field label="Feed address" hint="An official NDMA SACHET feed, starting with https://sachet.ndma.gov.in"><Input name="url" type="url" required defaultValue={s?.url} placeholder="https://sachet.ndma.gov.in/…" /></Field>
-      <CityChecks cities={mine} selected={s?.cityIds} />
+      <CityChecks cities={mine} selected={s?.cityNames} />
       <Field label="Check every (minutes)"><Input name="pollMinutes" type="number" min={5} max={1440} required defaultValue={s?.pollMinutes ?? 10} /></Field>
       <Label className="items-center justify-between rounded-lg border p-2.5 text-sm font-semibold"><span>Create a draft automatically</span><Switch name="autoDraft" defaultChecked={s ? s.autoDraft : true} /></Label>
     </>
@@ -155,13 +155,13 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
 
   return (
     <>
-      <PageHead title="Settings" description="The lists and rules the whole system uses: cities, alert rules, and the sources alerts come from." />
+      <PageHead title="Settings" description="The lists and rules the whole system uses: cities, category rules, and the sources your team checks." />
       <ErrorBar>{sp.error}</ErrorBar>
       <OkBar>{sp.ok}</OkBar>
       <div className="mb-3"><Tabs base="/city-vibe/masters" tabs={TABS} current={tab} /></div>
 
       {tab === "Cities" && (
-        <Card title="Cities" description="Where alerts can be created. You can also add a city while creating an alert." flush
+        <Card title="Cities" description="Where city vibes can be created. You can also add a city while creating a city vibe." flush
           action={<Pop label="+ Add city" title="Add a city" description="It becomes available in every list straight away." variant="default"><form action={addCity} className="grid gap-3">{cityForm()}<Button variant="default">Add city</Button></form></Pop>}>
           <div className="px-4 pt-3"><FilterBar><FilterSearch name="cq" value={f("cq")} placeholder="Search city or state" /><ClearFilters names={["cq"]} /></FilterBar></div>
           <Table>
@@ -171,7 +171,7 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
                 <TableCell><div className="flex justify-start gap-1.5">
                   <Pop label="View" title={c.name} description="City details"><Details items={[["State", c.state], ["Code", c.code], ["Time zone", c.timezone], ["Map location", c.lat !== null ? `${c.lat}, ${c.lon}` : ""]]} /></Pop>
                   <Pop label="Edit" title={`Edit ${c.name}`}><form action={editCity} className="grid gap-3">{cityForm(c)}<Button variant="default">Save changes</Button></form></Pop>
-                  {isSuper && <Del action={removeCity} title={`Delete ${c.name}`} id={c.code} field="code" name={c.name} hint="This only works if no alerts, staff or shifts use it." />}
+                  {isSuper && <Del action={removeCity} title={`Delete ${c.name}`} id={c.code} field="code" name={c.name} hint="This only works if no city vibes, staff or shifts use it." />}
                 </div></TableCell>
                 <TableCell><strong>{c.name}</strong></TableCell><TableCell className="hidden sm:table-cell">{c.state || "—"}</TableCell>
                 <TableCell className="hidden md:table-cell">{c.lat !== null ? `${c.lat}, ${c.lon}` : "—"}</TableCell>
@@ -184,7 +184,7 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
       )}
 
       {tab === "Categories" && (
-        <Card title="Categories" description={`The kinds of alerts your team can create.${isSuper ? " Add your own, rename them, and change the types and extra details each one asks for." : " Only a super admin can change them."}`} flush
+        <Card title="Categories" description={`The kinds of city vibes your team can create.${isSuper ? " Add your own, rename them, and change the types and extra details each one asks for." : " Only a super admin can change them."}`} flush
           action={isSuper ? <Pop label="+ Add category" title="Add a category" description="It appears in every list, filter and form straight away." variant="default"><form action={addCategory} className="grid gap-3">{categoryForm()}<div className="flex justify-end"><Button variant="default">Add category</Button></div></form></Pop> : undefined}>
           <div className="px-4 pt-3"><FilterBar><FilterSearch name="gq" value={f("gq")} placeholder="Search category or type" /><FilterSelect name="gtype" value={f("gtype")} label="Kind" options={[["", "All kinds"], ["std", "Standard"], ["own", "Yours"]]} /><FilterSelect name="gstate" value={f("gstate")} label="Status" options={[["", "Any status"], ["on", "On"], ["off", "Off"]]} /><ClearFilters names={["gq","gtype","gstate"]} /></FilterBar></div>
           <Table>
@@ -197,10 +197,10 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
                   </Pop>
                   {isSuper && <>
                     <Pop label="Edit" title={`Edit ${c.name}`}><form action={editCategory} className="grid gap-3">{categoryForm(c)}<div className="flex justify-end"><Button variant="default">Save changes</Button></div></form></Pop>
-                    <Pop label="Rules" title={`Rules: ${c.name}`} description="Defaults for new alerts in this category.">
+                    <Pop label="Rules" title={`Rules: ${c.name}`} description="Defaults for new city vibes in this category.">
                       <form action={savePolicyAction} className="grid gap-3"><input type="hidden" name="categoryCode" value={c.code} />
                         <Field label="Icon"><NativeSelect name="icon" defaultValue={p.icon}>{ICON_KEYS.map((k) => <option key={k} value={k}>{k}</option>)}</NativeSelect></Field>
-                        <Field label="Alert ends when"><NativeSelect name="expiry" defaultValue={p.expiry}>{Object.entries(EXPIRY_POLICIES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</NativeSelect></Field>
+                        <Field label="City Vibe ends when"><NativeSelect name="expiry" defaultValue={p.expiry}>{Object.entries(EXPIRY_POLICIES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</NativeSelect></Field>
                         <Field label="How it is checked"><NativeSelect name="verification" defaultValue={p.verification}>{Object.entries(VERIFICATION_LEVELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</NativeSelect></Field>
                         <Field label="Urgency"><NativeSelect name="urgency" defaultValue={p.urgency}>{URGENCY_LEVELS.map((u) => <option key={u}>{u}</option>)}</NativeSelect></Field>
                         <Field label="Check again after (minutes)"><Input name="freshnessMinutes" type="number" min={5} max={10080} required defaultValue={p.freshnessMinutes} /></Field>
@@ -208,7 +208,7 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
                     </Pop>
                     <form action={toggleCategory}><input type="hidden" name="code" value={c.code} /><input type="hidden" name="active" value={c.active ? "0" : "1"} />
                       <Button variant="outline" size="sm" aria-label={c.active ? "Turn off" : "Turn on"} title={c.active ? "Turn off" : "Turn on"} className={`size-8 px-0 [&_svg]:size-4 ${c.active ? "text-emerald-700" : "text-muted-foreground"}`}><LuPower /></Button></form>
-                    {!c.builtin && <Del action={removeCategory} id={c.code} field="code" name={c.name} title={`Delete ${c.name}`} hint="This only works if no alerts, sources or assignments use it. Otherwise turn it off." />}
+                    {!c.builtin && <Del action={removeCategory} id={c.code} field="code" name={c.name} title={`Delete ${c.name}`} hint="This only works if no city vibes, sources or assignments use it. Otherwise turn it off." />}
                   </>}
                 </div></TableCell>
                 <TableCell className="min-w-44 whitespace-normal"><strong><span className="mr-2 inline-grid size-6 place-items-center rounded-md bg-sky-50 align-middle text-brand-blue"><Icon name={p.icon as IconName} /></span>{c.name}</strong> {!c.builtin && <Tag tone="purple">Yours</Tag>}{!c.active && <span className="sm:hidden"> <Tag tone="gray">Off</Tag></span>}<div className="mt-0.5 max-w-xs text-xs font-normal text-muted-foreground">{c.subtypes.join(", ")}</div></TableCell>
@@ -225,8 +225,8 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
       {tab === "General" && (
         <Card title="General" description={isSuper ? "Business settings that used to be fixed. Changes apply straight away." : "Only a super admin can change these."}>
           <form action={saveGeneral} className="grid max-w-xl gap-4">
-            <Field label="Languages an alert can be written in" hint="Language codes separated by commas, for example en-IN, hi-IN, pa-IN."><Input name="languages" required defaultValue={settings.languages.join(", ")} disabled={!isSuper} /></Field>
-            <Field label="Warn that an alert is due for a check this many minutes ahead" hint="Used for the “Due soon” list on the Overview."><Input name="dueSoonMinutes" type="number" min={5} max={720} required defaultValue={settings.dueSoonMinutes} disabled={!isSuper} /></Field>
+            <Field label="Languages a city vibe can be written in" hint="Language codes separated by commas, for example en-IN, hi-IN, pa-IN."><Input name="languages" required defaultValue={settings.languages.join(", ")} disabled={!isSuper} /></Field>
+            <Field label="Warn that a city vibe is due for a check this many minutes ahead" hint="Used for the “Due soon” list on the Overview."><Input name="dueSoonMinutes" type="number" min={5} max={720} required defaultValue={settings.dueSoonMinutes} disabled={!isSuper} /></Field>
             {isSuper && <div><Button variant="default">Save settings</Button></div>}
           </form>
         </Card>
@@ -244,12 +244,12 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
                   <TableRow key={String(s._id)}>
                 <TableCell><div className="flex justify-start gap-1.5">
                       <form action={toggleSource}><input type="hidden" name="id" value={String(s._id)} /><input type="hidden" name="active" value={s.active ? "0" : "1"} /><Button variant="outline" size="sm" aria-label={s.active ? "Turn off" : "Turn on"} title={s.active ? "Turn off" : "Turn on"} className={`size-8 px-0 [&_svg]:size-4 ${s.active ? "text-emerald-700" : "text-muted-foreground"}`}><LuPower /></Button></form>
-                      <Pop label="View" title={s.name} description="Source details"><Details items={[["Issued by", s.issuer], ["Category", categoryName(s.categoryCode)], ["Cities", cityList(s.cityIds)], ["Checked", s.mandatory ? "Every shift" : "Optional"], ["Status", s.active ? "On" : "Off"], ["Link", s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-sky-700 hover:underline">{s.url}</a> : ""]]} /></Pop>
+                      <Pop label="View" title={s.name} description="Source details"><Details items={[["Issued by", s.issuer], ["Category", categoryName(s.categoryCode)], ["Cities", cityList(s.cityNames)], ["Checked", s.mandatory ? "Every shift" : "Optional"], ["Status", s.active ? "On" : "Off"], ["Link", s.url ? <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-sky-700 hover:underline">{s.url}</a> : ""]]} /></Pop>
                       <Pop label="Edit" title="Edit source"><form action={editSource} className="grid gap-3">{manualForm(s)}<Button variant="default">Save changes</Button></form></Pop>
                       <Del action={removeSource} title="Delete source" id={String(s._id)} name={s.name} hint="If checks were already logged against it, turn it off instead." />
                     </div></TableCell>
                     <TableCell className="min-w-36 whitespace-normal"><strong>{s.name}</strong> <span className="sm:hidden"><Active on={s.active} /></span><div className="text-xs text-muted-foreground">{s.issuer}{s.url && <> · <a href={s.url} target="_blank" rel="noopener noreferrer" className="text-sky-700 hover:underline">Open ↗</a></>}</div></TableCell>
-                    <TableCell className="hidden md:table-cell">{categoryName(s.categoryCode)}</TableCell><TableCell className="hidden whitespace-normal lg:table-cell">{cityList(s.cityIds)}</TableCell>
+                    <TableCell className="hidden md:table-cell">{categoryName(s.categoryCode)}</TableCell><TableCell className="hidden whitespace-normal lg:table-cell">{cityList(s.cityNames)}</TableCell>
                     <TableCell className="hidden sm:table-cell">{s.mandatory ? <Tag tone="purple">Every shift</Tag> : "Optional"}</TableCell><TableCell className="hidden sm:table-cell"><Active on={s.active} /></TableCell>
                     
                   </TableRow>))}</TableBody>
@@ -268,12 +268,12 @@ export default async function Masters({ searchParams }: { searchParams: Promise<
                   <TableRow key={String(s._id)}>
                 <TableCell><div className="flex justify-start gap-1.5">
                       <form action={toggleFeed}><input type="hidden" name="id" value={String(s._id)} /><input type="hidden" name="active" value={s.active ? "0" : "1"} /><Button variant="outline" size="sm" aria-label={s.active ? "Turn off" : "Turn on"} title={s.active ? "Turn off" : "Turn on"} className={`size-8 px-0 [&_svg]:size-4 ${s.active ? "text-emerald-700" : "text-muted-foreground"}`}><LuPower /></Button></form>
-                      <Pop label="View" title={s.name} description="Automatic source details"><Details items={[["Feed address", s.url], ["Cities", cityList(s.cityIds)], ["Checks every", `${s.pollMinutes} minutes`], ["Drafts", s.autoDraft ? "Created automatically" : "Not created automatically"], ["Status", !s.active ? "Off" : s.fetchStatus === "OK" ? "Working" : s.fetchStatus === "FAILED" ? "Not working" : "Not checked yet"], ["Last checked", s.lastFetchedAt ? s.lastFetchedAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : ""], ["Last problem", s.lastError ?? ""]]} /></Pop>
+                      <Pop label="View" title={s.name} description="Automatic source details"><Details items={[["Feed address", s.url], ["Cities", cityList(s.cityNames)], ["Checks every", `${s.pollMinutes} minutes`], ["Drafts", s.autoDraft ? "Created automatically" : "Not created automatically"], ["Status", !s.active ? "Off" : s.fetchStatus === "OK" ? "Working" : s.fetchStatus === "FAILED" ? "Not working" : "Not checked yet"], ["Last checked", s.lastFetchedAt ? s.lastFetchedAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : ""], ["Last problem", s.lastError ?? ""]]} /></Pop>
                       <Pop label="Edit" title="Edit automatic source"><form action={editFeed} className="grid gap-3">{feedForm(s)}<Button variant="default">Save changes</Button></form></Pop>
                       <Del action={removeFeed} title="Delete automatic source" id={String(s._id)} name={s.name} hint="If alerts were already collected from it, turn it off instead." />
                     </div></TableCell>
                     <TableCell className="min-w-36 whitespace-normal"><strong>{s.name}</strong><div className="max-w-40 truncate sm:max-w-xs text-xs text-muted-foreground">{s.url}</div>{s.lastError && <div className="text-xs text-rose-700">{s.lastError}</div>}</TableCell>
-                    <TableCell className="hidden whitespace-normal lg:table-cell">{cityList(s.cityIds)}</TableCell><TableCell className="hidden md:table-cell">{s.pollMinutes} min{s.autoDraft ? " · drafts automatically" : ""}</TableCell>
+                    <TableCell className="hidden whitespace-normal lg:table-cell">{cityList(s.cityNames)}</TableCell><TableCell className="hidden md:table-cell">{s.pollMinutes} min{s.autoDraft ? " · drafts automatically" : ""}</TableCell>
                     <TableCell className="hidden whitespace-normal sm:table-cell">{!s.active ? <Tag tone="gray">Off</Tag> : s.fetchStatus === "OK" ? <Tag tone="green">Working</Tag> : s.fetchStatus === "FAILED" ? <Tag tone="red">Not working</Tag> : <Tag tone="gray">Not checked yet</Tag>}</TableCell>
                     
                   </TableRow>))}</TableBody>

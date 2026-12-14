@@ -57,7 +57,7 @@ async function readUser(): Promise<StaffUser | null> {
     if (hit && Date.now() - hit.at < USER_TTL_MS) return hit.user;
     const db = await getDb();
     const u = await db.collection("users").findOne({ _id: new ObjectId(payload.sub) });
-    const user: StaffUser | null = u && u.active ? { id: String(u._id), role: u.role as Role, cityIds: (u.cityIds as string[]) ?? [], email: u.email, name: u.name } : null;
+    const user: StaffUser | null = u && u.active ? { id: String(u._id), role: u.role as Role, cityNames: (u.cityNames as string[]) ?? [], email: u.email, name: u.name } : null;
     if (userCache.size > 500) userCache.clear();
     userCache.set(payload.sub, { at: Date.now(), user });
     return user;

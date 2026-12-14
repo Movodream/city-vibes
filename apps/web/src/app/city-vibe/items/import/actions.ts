@@ -10,11 +10,11 @@ const isRaw = (v: unknown): v is RawRow[] => Array.isArray(v) && v.length <= MAX
 /** Step 1 reads the file and shows what would happen. Step 2 creates the drafts. */
 export async function importAction(_prev: ImportState, fd: FormData): Promise<ImportState> {
   const user = await requireUser();
-  if (!["RESEARCHER", "SUPER_ADMIN"].includes(user.role)) return { error: "Only researchers can import alerts." };
+  if (!["RESEARCHER", "SUPER_ADMIN"].includes(user.role)) return { error: "Only researchers can import city vibes." };
   const db = await getDb();
   const [cities, policies] = await Promise.all([getCities(db), getPolicies(db)]);
   const now = new Date();
-  const ctx = { categories: activeOnly(await loadCategories(db)), cities: cities.filter((c) => user.role === "SUPER_ADMIN" || user.cityIds.length === 0 || user.cityIds.includes(c.code)), policies, now };
+  const ctx = { categories: activeOnly(await loadCategories(db)), cities: cities.filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code)), policies, now };
 
   try {
     if (fd.get("intent") === "import") {

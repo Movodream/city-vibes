@@ -5,7 +5,7 @@ import type { StaffUser } from "./session";
 
 export const ACTION_TEXT: Record<string, string> = {
   create: "Created the draft", edit: "Edited the draft", submit: "Sent for verification", verify: "Verified the evidence", verify_failed: "Marked verification as failed",
-  return: "Returned for changes", reject: "Rejected", approve: "Approved and scheduled", pause: "Paused", resume: "Resumed", resolve: "Marked as resolved", withdraw: "Withdrew from the app", delete: "Deleted the alert",
+  return: "Returned for changes", reject: "Rejected", approve: "Approved and scheduled", pause: "Paused", resume: "Resumed", resolve: "Marked as resolved", withdraw: "Withdrew from the app", delete: "Deleted the city vibe",
 };
 
 export interface HistoryRow { id: string; at: Date; action: string; reason?: string; actor: string; itemId: string; publicId: string; title: string }
@@ -17,19 +17,19 @@ const day = (d: string, end: boolean) => /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Dat
 async function historyQuery(db: Db, user: StaffUser, f: HistoryFilter) {
   const q: Record<string, unknown> = {};
   if (f.action && ACTION_TEXT[f.action]) q.action = f.action;
-  const own = user.role !== "SUPER_ADMIN" && user.cityIds.length > 0 ? user.cityIds : null;
+  const own = user.role !== "SUPER_ADMIN" && user.cityNames.length > 0 ? user.cityNames : null;
   if (f.city && own && !own.includes(f.city)) return { _id: { $exists: false } }; // not a city this person may see
-  const cityScope = f.city ? { cityId: f.city } : own ? { cityId: { $in: own } } : null;
+  const cityScope = f.city ? { cityName: f.city } : own ? { cityName: { $in: own } } : null;
   const and: Record<string, unknown>[] = [];
-  if (cityScope) { const ids = await db.collection("city_pulse_items").find(cityScope, { projection: { _id: 1 } }).toArray(); and.push({ itemId: { $in: ids.map((i) => i._id) } }); }
+  if (cityScope) { const ids = await db.collection("city_vibe_items").find(cityScope, { projection: { _id: 1 } }).toArray(); and.push({ itemId: { $in: ids.map((i) => i._id) } }); }
   const from = f.from ? day(f.from, false) : null, to = f.to ? day(f.to, true) : null;
   if (from || to) and.push({ createdAt: { ...(from ? { $gte: from } : {}), ...(to ? { $lte: to } : {}) } });
   const term = (f.q ?? "").trim();
   if (term) {
     const re = new RegExp(esc(term), "i");
     const [byId, byTitle] = await Promise.all([
-      db.collection("city_pulse_items").find({ publicId: re }, { projection: { _id: 1 } }).limit(500).toArray(),
-      db.collection("city_pulse_revisions").find({ "content.title": re }, { projection: { itemId: 1 } }).limit(500).toArray(),
+      db.collection("city_vibe_items").find({ publicId: re }, { projection: { _id: 1 } }).limit(500).toArray(),
+      db.collection("city_vibe_revisions").find({ "content.title": re }, { projection: { itemId: 1 } }).limit(500).toArray(),
     ]);
     and.push({ $or: [{ reason: re }, { itemId: { $in: [...byId.map((i) => i._id), ...byTitle.map((r) => r.itemId)] } }] });
   }
@@ -49,8 +49,8 @@ export async function loadHistory(db: Db, user: StaffUser, opts: HistoryFilter &
   const revIds = logs.map((l) => l.revisionId).filter(Boolean);
   const actorIds = [...new Set(logs.map((l) => String(l.actor)))].filter(ObjectId.isValid);
   const [itemDocs, revDocs, userDocs] = await Promise.all([
-    db.collection("city_pulse_items").find({ _id: { $in: itemIds } }).toArray(),
-    db.collection("city_pulse_revisions").find({ _id: { $in: revIds } }, { projection: { "content.title": 1 } }).toArray(),
+    db.collection("city_vibe_items").find({ _id: { $in: itemIds } }).toArray(),
+    db.collection("city_vibe_revisions").find({ _id: { $in: revIds } }, { projection: { "content.title": 1 } }).toArray(),
     db.collection("users").find({ _id: { $in: actorIds.map((i) => new ObjectId(i)) } }, { projection: { name: 1 } }).toArray(),
   ]);
   const items = new Map(itemDocs.map((i) => [String(i._id), i]));

@@ -82,7 +82,7 @@ export function capToDraft(a: CapAlert, city: { code: string; name: string; tz: 
   const sev = SEVERITY[a.severity as keyof typeof SEVERITY] ?? "MODERATE";
   const review = new Date(Math.min(a.expires.getTime(), now.getTime() + freshnessMinutes * 60_000));
   return {
-    cityId: city.code, categoryCode: "WEATHER", subtypeCode: sub.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, ""),
+    cityName: city.code, categoryCode: "WEATHER", subtypeCode: sub.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_|_$/g, ""),
     title: clip(`${a.event} warning for ${city.name}`, 70),
     flashText: clip(a.headline || `${a.event} likely in ${city.name}`, 150),
     description: clip([a.description || a.headline, a.areaDesc && `Area: ${a.areaDesc}`].filter(Boolean).join(" "), 1000),

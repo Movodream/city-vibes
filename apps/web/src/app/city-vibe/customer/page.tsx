@@ -13,7 +13,7 @@ const toCard = (p: PublicItem) => {
   return {
     ...pulseFrom({ categoryCode: p.categoryCode }, new Date()),
     state: p.state === "ONGOING" ? ("Ongoing" as const) : ("Upcoming" as const),
-    title: p.title, flash: p.flashText, city: cityName(p.cityId),
+    title: p.title, flash: p.flashText, city: cityName(p.cityName),
     time: first && last ? `${hm(first.start)}–${hm(last.end)} IST` : undefined,
     action: p.actionText ?? undefined,
     source: p.source[0] ? `Source: ${p.source[0].issuer}${p.verifiedAt ? ` · ${hm(p.verifiedAt)} IST` : ""}` : undefined,
@@ -34,23 +34,23 @@ export default async function Customer({ searchParams }: { searchParams: Promise
   const user = await requireUser();
   const db = await getDb();
   const categories = await loadCategories(db);
-  const mine = (await getCities(db)).filter((c) => user.role === "SUPER_ADMIN" || user.cityIds.length === 0 || user.cityIds.includes(c.code));
-  const cityId = mine.find((c) => c.code === city)?.code ?? mine[0]?.code ?? "";
-  const feed = cityId ? await listPublicFeed(db, cityId) : [];
+  const mine = (await getCities(db)).filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code));
+  const picked = mine.find((c) => c.code === city)?.code ?? mine[0]?.code ?? "";
+  const feed = picked ? await listPublicFeed(db, picked) : [];
   const filtered = feed.filter((p) => !cat || p.categoryCode === cat);
   const detail = feed.find((p) => p.publicId === item) ?? feed[0];
-  const none = <Empty title="Nothing is live right now">Approved alerts appear here while they are active.</Empty>;
+  const none = <Empty title="Nothing is live right now">Approved city vibes appear here while they are active.</Empty>;
 
   return (
     <>
-      <PageHead title="Customer preview" description={`Exactly what customers in ${cityName(cityId)} can see in the app right now. Only approved, live alerts appear.`}
-        actions={mine.length > 1 ? <FilterSelect name="city" value={cityId} label="City" options={mine.map((c) => [c.code, c.name] as [string, string])} /> : undefined} />
+      <PageHead title="Customer preview" description={`Exactly what customers in ${cityName(picked)} can see in the app right now. Only approved, live city vibes appear.`}
+        actions={mine.length > 1 ? <FilterSelect name="city" value={picked} label="City" options={mine.map((c) => [c.code, c.name] as [string, string])} /> : undefined} />
       <div className="grid gap-6 md:grid-cols-2 xl:max-w-4xl">
         <Phone title="City Pulse list">
           <FilterBar><FilterSelect name="cat" value={cat} label="Category" options={[["", "All categories"], ...categories.map((c) => [c.code, c.name] as [string, string])]} /></FilterBar>
           {filtered.length === 0 ? none : filtered.map((p) => <Link key={p.publicId} href={`/city-vibe/customer?item=${p.publicId}${cat ? `&cat=${cat}` : ""}`} className="rounded-xl transition hover:ring-2 hover:ring-brand-purple/40"><PulseCard d={toCard(p)} /></Link>)}
         </Phone>
-        <Phone title="When a customer taps an alert">
+        <Phone title="When a customer taps a city vibe">
           {!detail ? none : (<>
             <PulseCard d={toCard(detail)} />
             <Card title="What you need to know"><p className="text-sm">{detail.description}</p></Card>

@@ -15,10 +15,10 @@ import { cn } from "@/lib/utils";
 
 // Roles decide what a person may do in the review process, so they stay in code. Everyone works in every city.
 const ROLES: [string, string, string][] = [
-  ["RESEARCHER", "Researcher", "Creates alerts and sends them for review"],
-  ["VERIFIER", "Verifier", "Checks the evidence behind an alert"],
-  ["APPROVER", "Approver", "Approves alerts so customers can see them"],
-  ["CITY_MANAGER", "City manager", "Returns or pauses alerts and can withdraw content"],
+  ["RESEARCHER", "Researcher", "Creates city vibes and sends them for review"],
+  ["VERIFIER", "Verifier", "Checks the evidence behind a city vibe"],
+  ["APPROVER", "Approver", "Approves city vibes so customers can see them"],
+  ["CITY_MANAGER", "City manager", "Returns or pauses city vibes and can withdraw content"],
   ["ANALYST", "Analyst", "Can look, but not change anything"],
   ["SUPER_ADMIN", "Super admin", "Everything, including Settings and Team"],
 ];

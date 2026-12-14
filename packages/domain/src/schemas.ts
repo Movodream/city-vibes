@@ -30,10 +30,12 @@ export const trafficDetails = z.object({
 export const genericDetails = z.record(z.string(), z.unknown());
 
 export const commonContent = z.object({
-  cityId: z.string().min(1),
+  cityName: z.string().min(1),
   categoryCode: z.string().min(1).max(40), // any category defined in Settings; the database confirms it exists
   subtypeCode: z.string().min(1),
   title: z.string().min(1).max(70),
+  /** An ID from outside, for example the ID column of an imported Excel sheet. Shown to staff only. */
+  externalRef: z.string().max(60).optional(),
   flashText: z.string().min(1).max(150),
   description: z.string().min(1).max(1000),
   actionText: z.string().max(300).optional(),

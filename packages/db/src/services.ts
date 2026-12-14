@@ -13,7 +13,7 @@ export interface LiveControl {
   nextActionAt: Date | null; reviewDueAt: Date | null; verifiedUntil: Date | null;
 }
 export interface ItemDoc {
-  _id: ObjectId; publicId: string; cityId: string; categoryCode: string;
+  _id: ObjectId; publicId: string; cityName: string; categoryCode: string;
   draftRevisionId: ObjectId; publishedRevisionId: ObjectId | null; lockVersion: number;
   liveControl: LiveControl; createdBy: string; createdAt: Date; updatedAt: Date;
 }
@@ -23,12 +23,12 @@ export interface RevisionDoc {
   frozen: boolean; schemaVersion: number; createdBy: string; createdAt: Date; makerId: string;
 }
 
-const items = (db: Db) => db.collection<ItemDoc>("city_pulse_items");
-const revs = (db: Db) => db.collection<RevisionDoc>("city_pulse_revisions");
+const items = (db: Db) => db.collection<ItemDoc>("city_vibe_items");
+const revs = (db: Db) => db.collection<RevisionDoc>("city_vibe_revisions");
 
-function guard(actor: Actor, action: Action, cityId?: string) {
+function guard(actor: Actor, action: Action, cityName?: string) {
   if (!can(actor.role, action)) throw new ForbiddenError(`Role ${actor.role} cannot ${action}`);
-  if (cityId && actor.role !== "SUPER_ADMIN" && actor.cityIds.length > 0 && !actor.cityIds.includes(cityId))
+  if (cityName && actor.role !== "SUPER_ADMIN" && actor.cityNames.length > 0 && !actor.cityNames.includes(cityName))
     throw new ForbiddenError("Not assigned to this city");
 }
 
@@ -64,9 +64,9 @@ export function deriveIncidentStatus(c: RevisionContent, current: IncidentStatus
 // ---------- drafts ----------
 export async function createDraft(db: Db, actor: Actor, rawContent: Record<string, unknown>, now = new Date()) {
   const content = coerceDraftDates(rawContent);
-  const cityId = String(content.cityId ?? "");
-  guard(actor, "create", cityId);
-  if (!cityId) throw new ValidationFailed({ cityId: ["Required"] });
+  const cityName = String(content.cityName ?? "");
+  guard(actor, "create", cityName);
+  if (!cityName) throw new ValidationFailed({ cityName: ["Required"] });
   const categoryCode = String(content.categoryCode ?? "");
   if (!(await getCategories(db)).some((c) => c.code === categoryCode && c.active)) throw new ValidationFailed({ categoryCode: ["Choose a category that is turned on in Settings"] });
   const itemId = new ObjectId(), revisionId = new ObjectId();
@@ -76,7 +76,7 @@ export async function createDraft(db: Db, actor: Actor, rawContent: Record<strin
     frozen: false, schemaVersion: 1, createdBy: actor.id, makerId: actor.id, createdAt: now,
   });
   await items(db).insertOne({
-    _id: itemId, publicId, cityId, categoryCode, draftRevisionId: revisionId, publishedRevisionId: null, lockVersion: 0,
+    _id: itemId, publicId, cityName, categoryCode, draftRevisionId: revisionId, publishedRevisionId: null, lockVersion: 0,
     liveControl: { paused: false, withdrawn: false, incidentStatus: "UNKNOWN", nextActionAt: null, reviewDueAt: null, verifiedUntil: null },
     createdBy: actor.id, createdAt: now, updatedAt: now,
   });
@@ -90,7 +90,7 @@ export async function editDraft(db: Db, actor: Actor, id: string, expectedLock: 
   const itemId = oid(id);
   const item = await items(db).findOne({ _id: itemId });
   if (!item) throw new NotFoundError("Item not found");
-  guard(actor, "edit", item.cityId);
+  guard(actor, "edit", item.cityName);
   if (item.lockVersion !== expectedLock) throw new ConflictError("Item changed; refresh");
   const cur = await revs(db).findOne({ _id: item.draftRevisionId });
   if (!cur) throw new NotFoundError("Revision not found");
@@ -117,7 +117,7 @@ export async function submit(db: Db, actor: Actor, id: string, expectedLock: num
   const itemId = oid(id);
   const item = await items(db).findOne({ _id: itemId });
   if (!item) throw new NotFoundError("Item not found");
-  guard(actor, "submit", item.cityId);
+  guard(actor, "submit", item.cityName);
   if (item.lockVersion !== expectedLock) throw new ConflictError("Item changed; refresh");
   const rev = await revs(db).findOne({ _id: item.draftRevisionId });
   if (!rev) throw new NotFoundError("Revision not found");
@@ -145,7 +145,7 @@ export async function verify(db: Db, actor: Actor, id: string, input: { ok: bool
   const itemId = oid(id);
   const item = await items(db).findOne({ _id: itemId });
   if (!item) throw new NotFoundError("Item not found");
-  guard(actor, "verify", item.cityId);
+  guard(actor, "verify", item.cityName);
   const rev = await revs(db).findOne({ _id: item.draftRevisionId });
   if (!rev || rev.approvalState !== "REVIEW") throw new TransitionError("Nothing to verify");
   if (input.ok) {
@@ -163,7 +163,7 @@ export async function returnOrReject(db: Db, actor: Actor, id: string, kind: "re
   const itemId = oid(id);
   const item = await items(db).findOne({ _id: itemId });
   if (!item) throw new NotFoundError("Item not found");
-  guard(actor, kind, item.cityId);
+  guard(actor, kind, item.cityName);
   const rev = await revs(db).findOne({ _id: item.draftRevisionId });
   if (!rev) throw new NotFoundError("Revision not found");
   const to = nextApprovalState(rev.approvalState, kind);
@@ -179,7 +179,7 @@ export async function approve(db: Db, actor: Actor, id: string, expectedLock: nu
     await session.withTransaction(async () => {
       const item = await items(db).findOne({ _id: itemId }, { session });
       if (!item) throw new NotFoundError("Item not found");
-      guard(actor, "approve", item.cityId);
+      guard(actor, "approve", item.cityName);
       if (item.lockVersion !== expectedLock) throw new ConflictError("Item changed; refresh");
       const rev = await revs(db).findOne({ _id: revId, itemId }, { session });
       if (!rev) throw new NotFoundError("Revision not found");
@@ -214,7 +214,7 @@ async function liveAction(db: Db, actor: Actor, id: string, expectedLock: number
   const itemId = oid(id);
   const item = await items(db).findOne({ _id: itemId });
   if (!item) throw new NotFoundError("Item not found");
-  guard(actor, action, item.cityId);
+  guard(actor, action, item.cityName);
   if (item.lockVersion !== expectedLock) throw new ConflictError("Item changed; refresh");
   if (!item.publishedRevisionId) throw new TransitionError("Item is not published");
   const lc = item.liveControl;
@@ -247,17 +247,17 @@ export const withdraw = (db: Db, a: Actor, id: string, lock: number, reason: str
 export async function getItemDetail(db: Db, actor: Actor, id: string) {
   const item = await items(db).findOne({ _id: oid(id) });
   if (!item) throw new NotFoundError("Item not found");
-  if (actor.role !== "SUPER_ADMIN" && actor.cityIds.length > 0 && !actor.cityIds.includes(item.cityId))
+  if (actor.role !== "SUPER_ADMIN" && actor.cityNames.length > 0 && !actor.cityNames.includes(item.cityName))
     throw new ForbiddenError("Not assigned to this city");
   const revisions = await revs(db).find({ itemId: item._id }).sort({ revisionNo: 1 }).toArray();
   const history = await db.collection("audit_logs").find({ itemId: item._id }).sort({ createdAt: -1 }).limit(100).toArray();
   return { item, revisions, history };
 }
 
-export async function listItems(db: Db, opts: { cityId?: string; cursor?: string; limit?: number } = {}) {
+export async function listItems(db: Db, opts: { cityName?: string; cursor?: string; limit?: number } = {}) {
   const limit = Math.min(opts.limit ?? 25, 100);
   const q: Record<string, unknown> = {};
-  if (opts.cityId) q.cityId = opts.cityId;
+  if (opts.cityName) q.cityName = opts.cityName;
   if (opts.cursor) q._id = { $lt: oid(opts.cursor) };
   const rows = await items(db).find(q).sort({ _id: -1 }).limit(limit + 1).toArray();
   const page = rows.slice(0, limit);

@@ -17,7 +17,7 @@ export default async function NewItem({ searchParams }: { searchParams: Promise<
   const picked = activeOnly(categories).find((c) => c.code === cat);
   if (!picked) return (
     <>
-      <PageHead title="New alert" description="Pick the category that fits. The next form asks only what that category needs." />
+      <PageHead title="New city vibe" description="Pick the category that fits. The next form asks only what that category needs." />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {activeOnly(categories).map((c) => (
           <Link key={c.code} href={`/city-vibe/items/new?cat=${c.code}`} className="rounded-xl border bg-white p-4 transition hover:-translate-y-0.5 hover:border-brand-purple/50 hover:shadow-md">
@@ -30,10 +30,10 @@ export default async function NewItem({ searchParams }: { searchParams: Promise<
   );
   const [docs, policies] = await Promise.all([getCities(db), getPolicies(db)]);
   const reviewDue = new Date(new Date().getTime() + (policies.get(picked.code)?.freshnessMinutes ?? 60) * 60_000);
-  const cities = docs.filter((c) => user.role === "SUPER_ADMIN" || user.cityIds.length === 0 || user.cityIds.includes(c.code)).map((c) => ({ code: c.code, name: c.name, tz: c.timezone }));
+  const cities = docs.filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code)).map((c) => ({ code: c.code, name: c.name, tz: c.timezone }));
   return (
     <ItemEditor action={saveItem} cities={cities} categories={categories} languages={(await getSettings(db)).languages} defaults={toEditorDefaults({ categoryCode: picked.code, priority: policies.get(picked.code)?.urgency, reviewDueAt: reviewDue }, categories)} lockCategory policies={Object.fromEntries(policies)} error={error}
-      title={`New ${picked.name.toLowerCase()} alert`}
+      title={`New ${picked.name.toLowerCase()} city vibe`}
       statuses={{ approval: "Draft", verification: "Pending", publication: "Unpublished", incident: "Upcoming" }} meta={{ createdBy: user.name, revision: "1 · Draft" }} />
   );
 }
