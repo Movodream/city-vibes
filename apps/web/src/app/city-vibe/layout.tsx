@@ -39,13 +39,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       { href: "/city-vibe/items", label: "City Vibes", icon: "items" },
       { href: "/city-vibe/inbox", label: "Automated inbox", icon: "inbox", badge: inboxNew },
       { href: "/city-vibe/review", label: "Review queue", icon: "review", badge: waiting },
-      { href: "/city-vibe/monitoring", label: "Daily checks", icon: "monitoring" },
     ] },
     { title: "ADMIN", items: [
       ...(manager ? [{ href: "/city-vibe/masters", label: "Settings", icon: "masters" as const }] : []),
       ...(user.role === "SUPER_ADMIN" ? [{ href: "/city-vibe/team", label: "Team", icon: "team" as const }] : []),
       { href: "/city-vibe/history", label: "History", icon: "history" },
-      { href: "/city-vibe/customer", label: "Customer preview", icon: "customer" },
     ] },
   ];
 
@@ -66,11 +64,11 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       </aside>
       <DrawerBackdrop />
       <main className="min-w-0">
-        <header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 border-b bg-white/80 px-4 backdrop-blur md:px-6">
+        <header className="sticky top-0 z-30 flex h-[52px] items-center gap-3 border-b bg-white/80 px-3 backdrop-blur md:px-4">
           <MobileToggle /><BackButton className="shrink-0" /><Crumb />
           <span aria-hidden className="bg-brand-line absolute inset-x-0 -bottom-px h-0.5 opacity-90" />
         </header>
-        <div className="mx-auto max-w-[1600px] px-4 pt-5 pb-7 md:px-6">{children}</div>
+        <div className="mx-auto max-w-[1600px] px-3 pt-4 pb-6 md:px-4">{children}</div>
       </main>
     </div>
   );

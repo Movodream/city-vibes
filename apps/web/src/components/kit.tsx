@@ -109,7 +109,7 @@ export function Tabs({ base, param = "tab", tabs, current, counts, keep }: { bas
 /** A labelled form control. The label wraps the control, so clicking the text focuses it. */
 export function Field({ label, hint, full, children }: { label: string; hint?: string; full?: boolean; children: React.ReactNode }) {
   return (
-    <Label className={cn("grid items-stretch gap-1.5 text-xs font-semibold", full && "sm:col-span-2")}>
+    <Label className={cn("grid content-start items-stretch gap-1.5 text-xs font-semibold", full && "sm:col-span-full")}>
       {label}{children}{hint && <span className="text-xs font-normal text-muted-foreground">{hint}</span>}
     </Label>
   );
@@ -127,7 +127,7 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
 
 /** A two-column grid for form fields: one column on a phone. */
 export const FieldGrid = ({ children, className }: { children: React.ReactNode; className?: string }) => (
-  <div className={cn("grid gap-3 sm:grid-cols-2", className)}>{children}</div>
+  <div className={cn("grid items-start gap-x-3 gap-y-4 sm:grid-cols-2", className)}>{children}</div>
 );
 
 /** Filters above a list: wraps onto a second line on small screens. */

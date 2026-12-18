@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   const lines = [["When (UTC)", "City Vibe", "Title", "Who", "What happened", "Reason"].map(cell).join(",")];
   for (let page = 1; page <= 20; page++) { // up to 1,000 rows per export
     const { rows, total } = await loadHistory(db, user, { ...f, page, size: 50 });
-    for (const r of rows) lines.push([r.at.toISOString(), r.publicId, r.title, r.actor, ACTION_TEXT[r.action] ?? r.action, r.reason ?? ""].map(cell).join(","));
+    for (const r of rows) lines.push([r.at.toISOString(), r.publicId, r.bulk ? r.bulk.map((b) => `${b.publicId} ${b.title}`).join("; ") : r.title, r.actor, ACTION_TEXT[r.action] ?? r.action, r.reason ?? ""].map(cell).join(","));
     if (page * 50 >= total) break;
   }
   return new Response(lines.join("\r\n"), {

@@ -2,7 +2,7 @@ import { ObjectId, type Db } from "mongodb";
 import { ForbiddenError, ValidationFailed, type Actor } from "./errors";
 
 /** `code` is the city's full name, for example "Udaipur". It is the value stored on every record that belongs to the city. */
-export interface City { code: string; name: string; legacyCode?: string; state: string; timezone: string; lat: number | null; lon: number | null; aliases: string[] | null }
+export interface City { code: string; name: string; legacyCode?: string; state: string; lat: number | null; lon: number | null; aliases: string[] | null }
 
 let cache: { at: number; list: City[] } | null = null;
 const TTL_MS = 30_000;
@@ -15,7 +15,7 @@ export async function getCities(db: Db): Promise<City[]> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.list;
   const docs = await db.collection("cities").find().sort({ name: 1 }).toArray();
   const list = docs.map((c) => ({
-    code: String(c.name), name: String(c.name), legacyCode: typeof c.legacyCode === "string" ? c.legacyCode : undefined, state: String(c.state ?? ""), timezone: String(c.timezone ?? "Asia/Kolkata"),
+    code: String(c.name), name: String(c.name), legacyCode: typeof c.legacyCode === "string" ? c.legacyCode : undefined, state: String(c.state ?? ""),
     lat: typeof c.lat === "number" ? c.lat : null, lon: typeof c.lon === "number" ? c.lon : null,
     aliases: Array.isArray(c.aliases) ? c.aliases.map(String) : null,
   }));
@@ -35,7 +35,7 @@ export async function resolveCityName(db: Db, input: string): Promise<string | u
 export const CITY_ADDERS = ["RESEARCHER", "CITY_MANAGER", "SUPER_ADMIN"];
 
 /** Adds a city. Map coordinates are optional (they only help match official alerts by location). The creator is given access to it. */
-export async function createCity(db: Db, actor: Actor, input: { name: string; state: string; lat?: number | null; lon?: number | null; timezone?: string; aliases?: string }, now = new Date()) {
+export async function createCity(db: Db, actor: Actor, input: { name: string; state: string; lat?: number | null; lon?: number | null; aliases?: string }, now = new Date()) {
   if (!CITY_ADDERS.includes(actor.role)) throw new ForbiddenError("Your role can’t add a city");
   const name = input.name.trim(), state = input.state.trim();
   const errors: Record<string, string[]> = {};
@@ -51,7 +51,7 @@ export async function createCity(db: Db, actor: Actor, input: { name: string; st
   if (await db.collection("cities").findOne({ name: { $regex: `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" } })) {
     throw new ValidationFailed({ name: ["This city already exists"] });
   }
-  await db.collection("cities").insertOne({ name, state, country: "IN", timezone: input.timezone || "Asia/Kolkata", lat, lon, ...(input.aliases !== undefined ? { aliases: aliasList(input.aliases) } : {}), createdAt: now, createdBy: actor.id });
+  await db.collection("cities").insertOne({ name, state, country: "IN", lat, lon, ...(input.aliases !== undefined ? { aliases: aliasList(input.aliases) } : {}), createdAt: now, createdBy: actor.id });
   await db.collection("feed_sources").updateMany({}, { $addToSet: { cityNames: name } });
   // Staff limited to certain cities get the new one too, otherwise they could not use it.
   if (actor.role !== "SUPER_ADMIN" && actor.cityNames.length > 0 && ObjectId.isValid(actor.id)) await db.collection("users").updateOne({ _id: new ObjectId(actor.id) }, { $addToSet: { cityNames: name } });
@@ -78,12 +78,11 @@ export async function updateCity(db: Db, actor: Actor, code: string, input: { na
 /** A city can only be deleted while nothing refers to it. Otherwise the reasons are listed. */
 export async function deleteCity(db: Db, actor: Actor, code: string) {
   if (actor.role !== "SUPER_ADMIN") throw new ForbiddenError("Only a super admin can delete a city");
-  const [items, people, shifts] = await Promise.all([
+  const [items, people] = await Promise.all([
     db.collection("city_vibe_items").countDocuments({ cityName: code }),
     db.collection("users").countDocuments({ cityNames: code }),
-    db.collection("assignments").countDocuments({ cityName: code }),
   ]);
-  const used = [items && `${items} city vibe${items > 1 ? "s" : ""}`, people && `${people} staff account${people > 1 ? "s" : ""}`, shifts && `${shifts} shift assignment${shifts > 1 ? "s" : ""}`].filter(Boolean);
+  const used = [items && `${items} city vibe${items > 1 ? "s" : ""}`, people && `${people} staff account${people > 1 ? "s" : ""}`].filter(Boolean);
   if (used.length) throw new ValidationFailed({ city: [`This city is still used by ${used.join(", ")}. Remove or move those first.`] });
   await db.collection("cities").deleteOne({ name: code });
   await db.collection("feed_sources").updateMany({}, { $pull: { cityNames: code } } as never);

@@ -21,11 +21,8 @@ const CITY_FIELDS: { col: string; from: string; to: string; list?: boolean }[] =
   { col: "city_vibe_revisions", from: "content.cityId", to: "content.cityName" },
   { col: "users", from: "cityIds", to: "cityNames", list: true },
   { col: "feed_sources", from: "cityIds", to: "cityNames", list: true },
-  { col: "assignments", from: "cityId", to: "cityName" },
-  { col: "monitoring_logs", from: "cityId", to: "cityName" },
   { col: "inbox_records", from: "cityId", to: "cityName" },
   { col: "emergency_controls", from: "cityId", to: "cityName" },
-  { col: "source_registry", from: "cityId", to: "cityName" },
 ];
 
 async function renameCollections(db: Db) {
@@ -94,12 +91,44 @@ async function dropStaleIndexes(db: Db) {
   }
 }
 
+/** Language, the reference ID and the action text are no longer part of the system. Remove the stored values (safe to repeat). */
+async function removeLanguage(db: Db) {
+  const names = new Set((await db.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name));
+  if (names.has("city_vibe_revisions")) {
+    const r = await db.collection("city_vibe_revisions").updateMany({ $or: [{ "content.language": { $exists: true } }, { "content.externalRef": { $exists: true } }, { "content.actionText": { $exists: true } }, { "content.audience": { $exists: true } }, { "content.timezone": { $exists: true } }, { "content.evidence": { $exists: true } }, { "content.entryMode": { $exists: true } }] }, { $unset: { "content.evidence": "", "content.entryMode": "", "content.language": "", "content.externalRef": "", "content.actionText": "", "content.audience": "", "content.timezone": "" } });
+    if (r.modifiedCount) console.log(`removed language, reference ID, action text, audience, timezone and evidence from ${r.modifiedCount} revisions`);
+    await db.collection("city_vibe_revisions").updateMany({ "content.categoryCode": "EVENTS", $or: [{ "content.details.entry_crowd_access_status": { $exists: true } }, { "content.details.official_or_ticket_link": { $exists: true } }] }, { $unset: { "content.details.entry_crowd_access_status": "", "content.details.official_or_ticket_link": "" } });
+  }
+  // Sales no longer has "Terms & eligible stores/products" or "Offer link". Drop them from saved data and from any customised category fields.
+  if (names.has("city_vibe_revisions")) await db.collection("city_vibe_revisions").updateMany({ "content.categoryCode": "SALES", $or: [{ "content.details.offer_link": { $exists: true } }, { "content.details.terms_eligible_stores_products": { $exists: true } }] }, { $unset: { "content.details.offer_link": "", "content.details.terms_eligible_stores_products": "" } });
+  if (names.has("catalog_categories")) await db.collection("catalog_categories").updateMany({ "fields.key": { $in: ["offer_link", "terms_eligible_stores_products"] } }, { $pull: { fields: { key: { $in: ["offer_link", "terms_eligible_stores_products"] } } } } as never);
+  // Traffic no longer has Direction, Affected vehicles, Alternate access or Supported delay estimate.
+  if (names.has("city_vibe_revisions")) await db.collection("city_vibe_revisions").updateMany({ "content.categoryCode": "TRAFFIC", $or: [{"content.details.direction":{"$exists":true}},{"content.details.affectedVehicles":{"$exists":true}},{"content.details.alternateAccess":{"$exists":true}},{"content.details.delayEstimate":{"$exists":true}}] }, { $unset: {"content.details.direction":"","content.details.affectedVehicles":"","content.details.alternateAccess":"","content.details.delayEstimate":""} });
+  if (names.has("catalog_categories")) await db.collection("catalog_categories").updateMany({ "fields.key": { $in: ["direction","affectedVehicles","alternateAccess","delayEstimate"] } }, { $pull: { fields: { key: { $in: ["direction","affectedVehicles","alternateAccess","delayEstimate"] } } } } as never);
+  // Weather, Civic, Security and News have no extra details any more.
+  if (names.has("city_vibe_revisions")) await db.collection("city_vibe_revisions").updateMany({ "content.categoryCode": { $in: ["WEATHER", "CIVIC", "SECURITY", "NEWS"] }, "content.details": { $exists: true, $ne: {} } }, { $set: { "content.details": {} } });
+  if (names.has("catalog_categories")) await db.collection("catalog_categories").updateMany({ code: { $in: ["WEATHER", "CIVIC", "SECURITY", "NEWS"] }, fields: { $exists: true } }, { $set: { fields: [] } });
+  // Transit no longer has Operator, Confirmed revised timing or Alternative.
+  if (names.has("city_vibe_revisions")) await db.collection("city_vibe_revisions").updateMany({ "content.categoryCode": "TRANSIT", $or: [{"content.details.operator":{"$exists":true}},{"content.details.confirmed_revised_timing":{"$exists":true}},{"content.details.alternative":{"$exists":true}}] }, { $unset: {"content.details.operator":"","content.details.confirmed_revised_timing":"","content.details.alternative":""} });
+  if (names.has("catalog_categories")) await db.collection("catalog_categories").updateMany({ "fields.key": { $in: ["operator","confirmed_revised_timing","alternative"] } }, { $pull: { fields: { key: { $in: ["operator","confirmed_revised_timing","alternative"] } } } } as never);
+  if (names.has("cities")) await db.collection("cities").updateMany({ timezone: { $exists: true } }, { $unset: { timezone: "" } });
+  // Imported rows whose city vibe was deleted still blocked a re-import as "duplicate". Free them.
+  if (names.has("import_records") && names.has("city_vibe_items")) {
+    const live = new Set((await db.collection("city_vibe_items").find({}, { projection: { _id: 1 } }).toArray()).map((d) => String(d._id)));
+    const orphans = (await db.collection("import_records").find({}, { projection: { itemId: 1 } }).toArray()).filter((r) => !r.itemId || !live.has(String(r.itemId))).map((r) => r._id);
+    if (orphans.length) { await db.collection("import_records").deleteMany({ _id: { $in: orphans } }); console.log(`freed ${orphans.length} import records of deleted city vibes`); }
+  }
+  if (names.has("category_policies")) await db.collection("category_policies").updateMany({ expiry: "SOURCE_EXPIRY" }, { $set: { expiry: "REVIEW_DEADLINE" } });
+  if (names.has("app_settings")) await db.collection("app_settings").updateMany({ languages: { $exists: true } }, { $unset: { languages: "" } });
+}
+
 const db = await getDb();
 try {
   await renameCollections(db);
   const map = await migrateCities(db);
   await migrateCityFields(db, map);
   await dropStaleIndexes(db);
+  await removeLanguage(db);
   await ensureIndexes(db);
   console.log("done on", db.databaseName);
 } catch (e) {

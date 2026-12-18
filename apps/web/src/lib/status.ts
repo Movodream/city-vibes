@@ -6,9 +6,6 @@ export type Group = "live" | "scheduled" | "verify" | "approve" | "attention" | 
 
 export interface Status { key: string; label: string; hint?: string; tone: Tone; group: Group }
 
-const earliestExpiry = (c: RevisionContent) =>
-  c.evidence.map((e) => e.expiresAt).filter((d): d is Date => !!d).sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
-
 /** One plain-language status per city vibe, derived from current data (never from a stored flag). */
 export function statusOf(item: ItemDoc, draft: RevisionDoc, published: RevisionDoc | undefined, now: Date): Status {
   if (published) {
@@ -20,7 +17,7 @@ export function statusOf(item: ItemDoc, draft: RevisionDoc, published: RevisionD
     if (!lc.verifiedUntil || lc.verifiedUntil <= now) return { key: "stale", label: "Needs re-verification", hint: "Hidden until verified again", tone: "attention", group: "attention" };
     const r = explainEligibility({
       publishedRevisionId: String(item.publishedRevisionId), revisionId: String(published._id), paused: false, withdrawn: false,
-      incidentStatus: lc.incidentStatus, verifiedUntil: lc.verifiedUntil, sourceExpiresAt: earliestExpiry(c), expectedEnd: c.expectedEnd, windows: c.windows,
+      incidentStatus: lc.incidentStatus, verifiedUntil: lc.verifiedUntil, expectedEnd: c.expectedEnd, windows: c.windows,
     }, now);
     if (r.eligible) {
       return { key: "live", label: "Live", hint: displayState(c.incidentStart, now) === "UPCOMING" ? "Showing as an upcoming notice" : "Showing now", tone: "live", group: "live" };
@@ -32,7 +29,6 @@ export function statusOf(item: ItemDoc, draft: RevisionDoc, published: RevisionD
       if (now.getTime() >= last) return { key: "ended", label: "Ended", hint: "All windows have passed", tone: "ended", group: "other" };
       return { key: "gap", label: "Between windows", hint: "Hidden until the next window", tone: "scheduled", group: "scheduled" };
     }
-    if (r.reason === "SOURCE_EXPIRED") return { key: "source", label: "Source expired", hint: "Hidden — confirm with the source", tone: "attention", group: "attention" };
     return { key: "ended", label: "Ended", tone: "ended", group: "other" };
   }
   switch (draft.approvalState) {
@@ -40,7 +36,7 @@ export function statusOf(item: ItemDoc, draft: RevisionDoc, published: RevisionD
     case "RETURNED": return { key: "returned", label: "Returned for changes", tone: "attention", group: "attention" };
     case "REJECTED": return { key: "rejected", label: "Rejected", tone: "ended", group: "other" };
     case "REVIEW":
-      if (draft.verification.state === "VERIFIED") return { key: "ready", label: "Ready to approve", hint: "Evidence verified", tone: "waiting", group: "approve" };
+      if (draft.verification.state === "VERIFIED") return { key: "ready", label: "Ready to approve", hint: "Verified", tone: "waiting", group: "approve" };
       if (draft.verification.state === "FAILED") return { key: "failed", label: "Verification failed", tone: "attention", group: "attention" };
       return { key: "verify", label: "Waiting for verification", tone: "waiting", group: "verify" };
     default: return { key: "draft", label: "Draft", tone: "draft", group: "other" };

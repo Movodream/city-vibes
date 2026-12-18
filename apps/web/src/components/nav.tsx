@@ -43,8 +43,8 @@ export function SideNav({ groups }: { groups: NavGroup[] }) {
 }
 
 const CRUMBS: [string, string][] = [
-  ["/city-vibe/monitoring", "Daily checks"], ["/city-vibe/items/new", "New city vibe"], ["/city-vibe/items/import", "Import from Excel"], ["/city-vibe/items", "City Vibes"], ["/city-vibe/review", "Review queue"], ["/city-vibe/inbox", "Automated inbox"],
-  ["/city-vibe/masters", "Settings"], ["/city-vibe/team", "Team"], ["/city-vibe/history", "History"], ["/city-vibe/customer", "Customer preview"],
+  ["/city-vibe/items/new", "New city vibe"], ["/city-vibe/items/import", "Import from Excel"], ["/city-vibe/items", "City Vibes"], ["/city-vibe/review", "Review queue"], ["/city-vibe/inbox", "Automated inbox"],
+  ["/city-vibe/masters", "Settings"], ["/city-vibe/team", "Team"], ["/city-vibe/history", "History"],
 ];
 
 export function Crumb() {

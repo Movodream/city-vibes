@@ -27,7 +27,7 @@ export function AlertActions({ row, role, now, back }: { row: AlertRow; role: st
           <div className="flex flex-wrap gap-1.5">
             <Tag tone={d.publication.tone}>{d.publication.label}</Tag><Tag tone={d.severity.tone}>{d.severity.label}</Tag><Tag tone={d.verification.tone}>{d.verification.label}</Tag><Tag tone={d.approval.tone}>{d.approval.label}</Tag>
           </div>
-          <Details items={[["Short text", String(shown.flashText ?? "")], ["Next check due", shown.reviewDueAt ? hmz(shown.reviewDueAt) : ""], ["Description", String(shown.description ?? "")], ["Action for the reader", String(shown.actionText ?? "")]]} />
+          <Details items={[["Short description", String(shown.flashText ?? "")], ["Next check due", shown.reviewDueAt ? hmz(shown.reviewDueAt) : ""], ["Description", String(shown.description ?? "")]]} />
           <div className="flex justify-end"><Button asChild variant="default"><Link href={`/city-vibe/items/${id}`}>Open full details</Link></Button></div>
         </div>
       </Pop>

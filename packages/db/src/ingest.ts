@@ -90,7 +90,7 @@ export async function pollSource(db: Db, src: FeedSourceDoc, now = new Date(), f
     const seen = new Set(src.seen);
     const fresh = entries.filter((e) => !seen.has(key(e)));
     const cities = (await db.collection("cities").find({ name: { $in: src.cityNames } }).toArray()).map((c): City => ({
-      code: String(c.name), name: String(c.name), state: c.state ? String(c.state) : undefined, tz: String(c.timezone ?? "Asia/Kolkata"), lat: c.lat as number | undefined, lon: c.lon as number | undefined, aliases: Array.isArray(c.aliases) ? c.aliases.map(String) : null,
+      code: String(c.name), name: String(c.name), state: c.state ? String(c.state) : undefined, tz: "Asia/Kolkata", lat: c.lat as number | undefined, lon: c.lon as number | undefined, aliases: Array.isArray(c.aliases) ? c.aliases.map(String) : null,
     }));
     const policy = await getPolicy(db, src.categoryCode);
 
@@ -232,7 +232,7 @@ export async function draftFromRecord(db: Db, actor: Actor, id: string, now = ne
   const rec = await inbox(db).findOne({ _id: new ObjectId(id) });
   if (!rec || rec.state !== "NEW") throw new NotFoundError("Record not found or already handled");
   const c = await db.collection("cities").findOne({ name: rec.cityName });
-  const city: City = { code: rec.cityName, name: String(c?.name ?? rec.cityName), tz: String(c?.timezone ?? "Asia/Kolkata") };
+  const city: City = { code: rec.cityName, name: String(c?.name ?? rec.cityName), tz: "Asia/Kolkata" };
   const content = capToDraft(rec.cap, city, rec.capUrl, now, (await getPolicy(db, "WEATHER")).freshnessMinutes);
   if (!content) throw new NotFoundError("This event type cannot be turned into a draft automatically");
   const d = await createDraft(db, actor, content, now);

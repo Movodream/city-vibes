@@ -2,13 +2,13 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DateTime } from "luxon";
-import { getDb, getCities, getSettings, listInbox, listControls, createControl, liftControl, ValidationFailed, ForbiddenError, NotFoundError, type ControlScope } from "@cv/db";
+import { getDb, getCities, getSettings, listInbox, listFeedSources, listControls, createControl, liftControl, ValidationFailed, ForbiddenError, NotFoundError, type ControlScope } from "@cv/db";
 import { categoryName } from "@cv/domain";
 import { loadCategories } from "@/lib/categories";
 import { requireUser } from "@/lib/session";
-import { loadAlertRows, type AlertRow } from "@/lib/alerts";
+import { loadAlertRows, ago, type AlertRow } from "@/lib/alerts";
 import { TZ, cityName, hm } from "@/lib/format";
-import { LuPlus, LuCircleCheck, LuRadio, LuInbox, LuChevronRight, LuFilePen, LuScanSearch, LuBadgeCheck, LuCalendarClock } from "react-icons/lu";
+import { LuTimerReset, LuHourglass, LuShieldAlert, LuCalendarRange, LuPlus, LuCircleCheck, LuRadio, LuInbox, LuChevronRight, LuFilePen, LuScanSearch, LuBadgeCheck, LuCalendarClock } from "react-icons/lu";
 import { Card, ErrorBar, Tag, Field, FieldGrid } from "@/components/kit";
 import { Pop } from "@/components/pop";
 import { FilterSelect } from "@/components/filters";
@@ -55,7 +55,8 @@ export default async function Overview({ searchParams }: { searchParams: Promise
   const user = await requireUser();
   const db = await getDb();
   const now = new Date();
-  const [all, hb, controls, allCities, categories, settings, found] = await Promise.all([
+  const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
+  const [all, hb, controls, allCities, categories, settings, found, feeds, addedWeek, approvedWeek] = await Promise.all([
     loadAlertRows(db, user, now, 1000, { cityName: city || undefined, open: true }),
     db.collection<{ _id: string; at: Date }>("worker_heartbeat").findOne({ _id: "main" }),
     listControls(db, 20),
@@ -63,6 +64,11 @@ export default async function Overview({ searchParams }: { searchParams: Promise
     loadCategories(db),
     getSettings(db),
     listInbox(db, { id: user.id, role: user.role, cityNames: user.cityNames }, { state: "NEW", limit: 40 }),
+    listFeedSources(db),
+    db.collection("city_vibe_items").countDocuments({ createdAt: { $gte: weekAgo }, ...(city ? { cityName: city } : {}) }),
+    city
+      ? db.collection("audit_logs").aggregate([{ $match: { action: "approve", createdAt: { $gte: weekAgo } } }, { $lookup: { from: "city_vibe_items", localField: "itemId", foreignField: "_id", as: "i" } }, { $match: { "i.cityName": city } }, { $count: "n" }]).toArray().then((r) => Number(r[0]?.n ?? 0))
+      : db.collection("audit_logs").countDocuments({ action: "approve", createdAt: { $gte: weekAgo } }),
   ]);
   const myCities = allCities.filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code));
   const picked = myCities.find((c) => c.code === city);
@@ -92,8 +98,20 @@ export default async function Overview({ searchParams }: { searchParams: Promise
 
   const endOf = (r: AlertRow) => { const w = r.shown.windows ?? []; return w.length ? new Date(Math.max(...w.map((x) => new Date(x.end).getTime()))) : null; };
   const liveNow = live.map((r) => ({ r, end: endOf(r) })).sort((x, y) => (x.end?.getTime() ?? Infinity) - (y.end?.getTime() ?? Infinity));
+  const feedsOn = feeds.filter((s) => s.active && (!picked || s.cityNames.length === 0 || s.cityNames.includes(picked.code)));
+  const feedsDown = feedsOn.filter((s) => s.fetchStatus === "FAILED");
+  const H = 3_600_000;
+  const verifiedUntilOf = (r: AlertRow) => (r.item.liveControl.verifiedUntil ? new Date(r.item.liveControl.verifiedUntil) : null);
+  const startOf = (r: AlertRow) => { const w = r.shown.windows ?? []; return w.length ? new Date(Math.min(...w.map((x) => new Date(x.start).getTime()))) : null; };
+  const openEnded = (a: Date | null, b: Date | null) => !a || !b || b.getTime() - a.getTime() > 300 * 86_400_000; // "no end" is stored as start + 1 year
+  const endingSoon = liveNow.filter(({ end, r }) => end && !openEnded(startOf(r), end) && end.getTime() > now.getTime() && end.getTime() - now.getTime() <= 6 * H);
+  const recheck = live.filter((r) => { const v = verifiedUntilOf(r); return v && v.getTime() - now.getTime() <= 2 * H; }).sort((a, b) => (verifiedUntilOf(a)?.getTime() ?? 0) - (verifiedUntilOf(b)?.getTime() ?? 0));
+  const waiting = scoped.filter((r) => r.status.group === "verify" || r.status.group === "approve").sort((a, b) => a.item.updatedAt.getTime() - b.item.updatedAt.getTime());
+  const byCat = Object.entries(live.reduce<Record<string, number>>((m, r) => { m[r.item.categoryCode] = (m[r.item.categoryCode] ?? 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]);
+  const left = (d: Date) => { const m = Math.max(0, Math.round((d.getTime() - now.getTime()) / 60000)); return m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}` : `${Math.round(m / 1440)} days`; };
+  const SEG = ["bg-brand-blue", "bg-brand-purple", "bg-brand-pink", "bg-emerald-500", "bg-amber-500", "bg-sky-400", "bg-rose-400", "bg-slate-400"];
   const newFound = found.rows.filter((r) => !picked || r.cityName === picked.code);
-  const bare = picked ? [] : myCities.filter((c) => !all.some((r) => r.item.cityName === c.code && r.status.group === "live"));
+  const coverage = (picked ? [picked] : myCities).map((c) => ({ code: c.code, name: c.name, n: live.filter((r) => r.item.cityName === c.code).length })).sort((x, y) => y.n - x.n || x.name.localeCompare(y.name));
   const pipeline: [string, number, string, string, React.ElementType][] = [
     ["Drafts", scoped.filter((r) => r.status.key === "draft").length, "/city-vibe/items", "bg-slate-100 text-slate-600", LuFilePen],
     ["Waiting for verification", scoped.filter((r) => r.status.key === "verify").length, "/city-vibe/review", "bg-sky-100 text-sky-700", LuScanSearch],
@@ -171,21 +189,69 @@ export default async function Overview({ searchParams }: { searchParams: Promise
         </ol>
       </section>
 
+      <section aria-label="Validity and activity" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {([
+          ["Ending within 6 h", String(endingSoon.length), endingSoon[0] ? `Next: ${String(endingSoon[0].r.shown.title ?? "Untitled")} in ${left(endingSoon[0].end!)}` : "Nothing is about to end", LuTimerReset, endingSoon.length ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-500", "/city-vibe/items"],
+          ["Checks running out", String(recheck.length), recheck[0] ? (verifiedUntilOf(recheck[0])! <= now ? "Already expired. Re-verify now" : `Soonest in ${left(verifiedUntilOf(recheck[0])!)}`) : "Every live check is valid for 2 h+", LuShieldAlert, recheck.length ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-700", "/city-vibe/review"],
+          ["Longest waiting", waiting[0] ? ago(waiting[0].item.updatedAt, now).replace(" ago", "") : "None", waiting[0] ? `${String(waiting[0].shown.title ?? "Untitled")} · ${waiting[0].status.group === "verify" ? "to verify" : "to approve"}` : "Nothing is waiting for review", LuHourglass, waiting[0] ? "bg-sky-100 text-sky-700" : "bg-emerald-100 text-emerald-700", "/city-vibe/review"],
+          ["Last 7 days", `${addedWeek} added`, `${approvedWeek} approved to go live`, LuCalendarRange, "bg-violet-100 text-violet-700", "/city-vibe/history"],
+        ] as [string, string, string, React.ElementType, string, string][]).map(([label, value, sub, Ico, tint, href]) => (
+          <Link key={label} href={href} className="flex items-start gap-3 rounded-2xl border bg-white p-4 transition-shadow hover:shadow-md">
+            <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl [&_svg]:size-5", tint)}><Ico /></span>
+            <span className="min-w-0"><span className="block text-xs font-semibold text-muted-foreground">{label}</span><span className="mt-0.5 block text-xl font-extrabold leading-tight tabular-nums">{value}</span><span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{sub}</span></span>
+          </Link>))}
+      </section>
+
       <div className="grid grid-cols-[minmax(0,1fr)] items-stretch gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Card className="h-full" title="Live in the customer app" description={liveNow.length ? "What people see right now, ending soonest first." : undefined} action={<Button asChild variant="outline" size="sm"><Link href="/city-vibe/customer">Preview app</Link></Button>}>
-          {liveNow.length === 0 ? (
-            <div className="grid place-items-center gap-4 px-4 py-10 text-center lg:min-h-[20rem]">
-              <span className="relative grid size-20 place-items-center" aria-hidden><span className="absolute inset-0 rounded-full border border-brand-purple/20" /><span className="absolute inset-3 rounded-full border border-brand-purple/30" /><span className="grid size-10 place-items-center rounded-full bg-brand-gradient text-white [&_svg]:size-5"><LuRadio /></span></span>
-              <div className="max-w-sm"><p className="text-lg font-bold">Nothing is live{picked ? ` in ${picked.name}` : ""}</p><p className="mt-1 text-sm text-muted-foreground">City Vibes show here while customers can see them. {pipeline[2]![1] > 0 ? "There is one ready for you to approve." : "Create a city vibe or review the ones waiting."}</p></div>
-              <div className="flex flex-wrap justify-center gap-2.5">{canCreate && <Button asChild variant="default"><Link href="/city-vibe/items/new"><LuPlus /> New city vibe</Link></Button>}<Button asChild variant="outline"><Link href="/city-vibe/review">Open review queue</Link></Button></div>
+        <Card className="h-full" title="Live now" description={live.length ? `${plural(live.length, "city vibe")} live in ${plural(coverage.filter((c) => c.n > 0).length, "city", "cities")} of ${coverage.length}` : "Nothing is live right now"}
+          action={canCreate ? <Button asChild variant="outline" size="sm"><Link href="/city-vibe/items/new"><LuPlus /> New</Link></Button> : undefined}>
+          <div>
+            <p className="mb-2 text-xs font-semibold text-muted-foreground">Coverage by city</p>
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+              {coverage.map((c) => (
+                <li key={c.code}>
+                  <Link href={`/city-vibe/items?city=${encodeURIComponent(c.code)}`} className={cn("flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm transition-colors hover:border-brand-purple/40 hover:bg-muted/40", c.n === 0 && "text-muted-foreground")}>
+                    <span className="flex min-w-0 items-center gap-2"><span aria-hidden className={cn("size-2 shrink-0 rounded-full", c.n > 0 ? "bg-emerald-500" : "bg-slate-300")} /><span className="truncate font-medium">{c.name}</span></span>
+                    <span className={cn("tabular-nums text-xs font-bold", c.n > 0 ? "text-emerald-700" : "text-muted-foreground")}>{c.n}</span>
+                  </Link>
+                </li>))}
+            </ul>
+          </div>
+          {byCat.length > 0 && (
+            <div className="mt-4">
+              <p className="mb-2 text-xs font-semibold text-muted-foreground">Live by category</p>
+              <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100" role="img" aria-label="Live city vibes by category">{byCat.map(([c, n], i) => <span key={c} className={SEG[i % SEG.length]} style={{ width: `${(n / live.length) * 100}%` }} title={`${categoryName(c)}: ${n}`} />)}</div>
+              <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">{byCat.map(([c, n], i) => <li key={c} className="inline-flex items-center gap-1.5"><span aria-hidden className={cn("size-2 rounded-full", SEG[i % SEG.length])} />{categoryName(c)} <b className="text-foreground">{n}</b></li>)}</ul>
             </div>
-          ) : liveNow.slice(0, 8).map(({ r, end }) => (
-            <Link key={r.item.publicId} href={`/city-vibe/items/${r.item._id}`} className="-mx-2 flex items-center justify-between gap-3 rounded-xl border-b px-2 py-3 transition-colors last:border-b-0 hover:bg-muted/50">
-              <div className="min-w-0"><p className="truncate font-semibold">{String(r.shown.title ?? "Untitled")}</p><p className="text-xs text-muted-foreground">{cityName(r.item.cityName)} · {categoryName(r.item.categoryCode)}</p></div>
-              {end && <span className="shrink-0 text-right text-xs text-muted-foreground">until<br /><b className="text-foreground">{until(end)}</b></span>}
-            </Link>))}
-          {liveNow.length > 8 && <p className="pt-3 text-sm"><Link href="/city-vibe/items" className="font-semibold text-sky-700 hover:underline">See all {liveNow.length} live city vibes</Link></p>}
-          {bare.length > 0 && liveNow.length > 0 && <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">Nothing live in: {bare.map((c) => c.name).join(", ")}.</p>}
+          )}
+          {liveNow.length === 0 ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/50 p-4">
+              <p className="text-sm text-muted-foreground">No city vibes are live{picked ? ` in ${picked.name}` : ""}. Approved ones appear here while they run.</p>
+              <Button asChild variant="outline" size="sm"><Link href="/city-vibe/review">Open review queue</Link></Button>
+            </div>
+          ) : (
+            <div className="mt-4">
+              <p className="mb-1 text-xs font-semibold text-muted-foreground">Ending soonest first</p>
+              {liveNow.slice(0, 6).map(({ r, end }) => {
+                const st = startOf(r), open = openEnded(st, end), v = verifiedUntilOf(r);
+                const total = !open && st && end ? end.getTime() - st.getTime() : 0, used = total ? Math.min(1, Math.max(0, (now.getTime() - st!.getTime()) / total)) : 0;
+                const hot = !open && end ? end.getTime() - now.getTime() <= 2 * H : false, vWarn = v ? v.getTime() - now.getTime() <= 2 * H : false;
+                return (
+                  <Link key={r.item.publicId} href={`/city-vibe/items/${r.item._id}`} className="-mx-2 block rounded-xl border-b px-2 py-3 transition-colors last:border-b-0 hover:bg-muted/50">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0"><p className="truncate font-semibold">{String(r.shown.title ?? "Untitled")}</p><p className="text-xs text-muted-foreground">{cityName(r.item.cityName)} · {categoryName(r.item.categoryCode)}</p></div>
+                      <span className={cn("shrink-0 text-right text-xs", hot ? "font-semibold text-amber-700" : "text-muted-foreground")}>{open ? "No end set" : end ? <>{left(end)} left</> : ""}</span>
+                    </div>
+                    {!open && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-label="Time used" aria-valuenow={Math.round(used * 100)} aria-valuemin={0} aria-valuemax={100}><div className={cn("h-full rounded-full", hot ? "bg-amber-500" : "bg-emerald-500")} style={{ width: `${Math.round(used * 100)}%` }} /></div>}
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 text-[11px] text-muted-foreground">
+                      <span>{end && !open ? `Ends ${until(end)}` : "Runs until someone resolves it"}</span>
+                      {v && <span className={cn(vWarn && "font-semibold text-rose-700")}>{v <= now ? "Check expired" : `Check valid until ${until(v)}`}</span>}
+                    </div>
+                  </Link>);
+              })}
+              {liveNow.length > 6 && <p className="pt-3 text-sm"><Link href="/city-vibe/items" className="font-semibold text-sky-700 hover:underline">See all {liveNow.length} live city vibes</Link></p>}
+            </div>
+          )}
         </Card>
 
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
@@ -209,6 +275,17 @@ export default async function Overview({ searchParams }: { searchParams: Promise
                 <span className="shrink-0"><Tag tone="orange">{r.cap.severity}</Tag></span>
               </Link>))}
             {newFound.length > 4 && <p className="pt-3 text-sm"><Link href="/city-vibe/inbox" className="font-semibold text-sky-700 hover:underline">{newFound.length - 4} more in the inbox</Link></p>}
+          </Card>
+          <Card title="Source health" description={feedsOn.length ? `${feedsOn.length - feedsDown.length} of ${plural(feedsOn.length, "automatic source")} reachable` : undefined}>
+            {feedsOn.length === 0 ? (
+              <div className="flex items-center gap-3 rounded-xl bg-muted/50 p-4 text-muted-foreground"><LuInbox className="size-6 shrink-0" /><p className="text-sm">No automatic sources are on.{user.role === "SUPER_ADMIN" ? " Add one in Settings." : ""}</p></div>
+            ) : feedsDown.length === 0 ? (
+              <div className="flex items-center gap-3 rounded-xl bg-emerald-50 p-4 text-emerald-900"><LuCircleCheck className="size-6 shrink-0" /><div><p className="font-semibold">All sources reachable</p><p className="text-sm">Last good read: {hm(feedsOn.map((x) => x.lastSuccessAt).filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0] ?? now)}.</p></div></div>
+            ) : feedsDown.map((s) => (
+              <div key={String(s._id)} className="-mx-2 flex items-center justify-between gap-3 border-b px-2 py-3 last:border-b-0">
+                <div className="min-w-0"><p className="truncate font-semibold">{s.name}</p><p className="truncate text-xs text-muted-foreground">{s.lastError ?? "Could not be reached."} Tell the city manager.</p></div>
+                <span className="shrink-0"><Tag tone="red">Unreachable</Tag></span>
+              </div>))}
           </Card>
         </div>
       </div>

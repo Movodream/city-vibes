@@ -1,51 +1,9 @@
 import { ObjectId, type Db } from "mongodb";
-import { SHIFTS, type ShiftId } from "@cv/domain";
 import { ForbiddenError, NotFoundError, ValidationFailed, type Actor } from "./errors";
 import { ROLES } from "./users";
 
 const oid = (s: string) => { if (!ObjectId.isValid(s)) throw new NotFoundError("Not found"); return new ObjectId(s); };
 const manager = (a: Actor) => ["CITY_MANAGER", "SUPER_ADMIN"].includes(a.role);
-
-// ---------- sources ----------
-export async function updateSource(db: Db, actor: Actor, id: string, i: { name: string; issuer: string; url?: string; categoryCode: string; mandatory: boolean; cityNames?: string[] }) {
-  if (!manager(actor)) throw new ForbiddenError("Only a city manager or super admin can manage sources");
-  const fe: Record<string, string[]> = {};
-  if (!i.name.trim()) fe.name = ["Enter a name"];
-  if (!i.issuer.trim()) fe.issuer = ["Enter who issues it"];
-  if (i.url && !/^https?:\/\//i.test(i.url)) fe.url = ["The link must start with http or https"];
-  if (Object.keys(fe).length) throw new ValidationFailed(fe);
-  const r = await db.collection("source_registry").updateOne({ _id: oid(id) }, { $set: { name: i.name.trim(), issuer: i.issuer.trim(), url: i.url?.trim() || undefined, categoryCode: i.categoryCode, mandatory: i.mandatory, ...(i.cityNames?.length ? { cityNames: i.cityNames } : {}) } });
-  if (!r.matchedCount) throw new NotFoundError("Source not found");
-}
-
-export async function deleteSource(db: Db, actor: Actor, id: string) {
-  if (!manager(actor)) throw new ForbiddenError("Only a city manager or super admin can manage sources");
-  const used = await db.collection("monitoring_logs").countDocuments({ "checks.sourceId": id });
-  if (used) throw new ValidationFailed({ source: ["Checks have already been logged against this source, so it can’t be deleted. Turn it off instead."] });
-  const r = await db.collection("source_registry").deleteOne({ _id: oid(id) });
-  if (!r.deletedCount) throw new NotFoundError("Source not found");
-}
-
-// ---------- assignments ----------
-export async function updateAssignment(db: Db, actor: Actor, id: string, i: { cityName: string; categoryCode: string; shiftId: string }) {
-  if (!manager(actor)) throw new ForbiddenError("Only a city manager or super admin can assign work");
-  if (!SHIFTS.includes(i.shiftId as ShiftId)) throw new ValidationFailed({ shiftId: ["Choose a shift"] });
-  try {
-    const r = await db.collection("assignments").updateOne({ _id: oid(id) }, { $set: { cityName: i.cityName, categoryCode: i.categoryCode, shiftId: i.shiftId } });
-    if (!r.matchedCount) throw new NotFoundError("Assignment not found");
-  } catch (e) {
-    if ((e as { code?: number }).code === 11000) throw new ValidationFailed({ shiftId: ["That person already has this shift and category"] });
-    throw e;
-  }
-}
-
-export async function deleteAssignment(db: Db, actor: Actor, id: string) {
-  if (!manager(actor)) throw new ForbiddenError("Only a city manager or super admin can assign work");
-  const used = await db.collection("monitoring_logs").countDocuments({ assignmentId: oid(id) });
-  if (used) throw new ValidationFailed({ assignment: ["Daily checks were already logged for this assignment, so it can’t be deleted. Use Remove to stop it instead."] });
-  const r = await db.collection("assignments").deleteOne({ _id: oid(id) });
-  if (!r.deletedCount) throw new NotFoundError("Assignment not found");
-}
 
 // ---------- staff ----------
 export async function updateStaff(db: Db, actor: Actor, id: string, i: { name: string; role: string }) {
@@ -60,18 +18,17 @@ export async function updateStaff(db: Db, actor: Actor, id: string, i: { name: s
 export async function deleteStaff(db: Db, actor: Actor, id: string) {
   if (actor.role !== "SUPER_ADMIN") throw new ForbiddenError("Only a super admin can manage staff");
   if (id === actor.id) throw new ValidationFailed({ user: ["You can’t delete your own account"] });
-  const [acts, shifts] = await Promise.all([
-    db.collection("audit_logs").countDocuments({ actor: id }),
-    db.collection("assignments").countDocuments({ staffId: id }),
-  ]);
-  if (acts || shifts) throw new ValidationFailed({ user: ["This person already has recorded activity, so the account can’t be deleted. Deactivate it instead; the history stays intact."] });
+  const acts = await db.collection("audit_logs").countDocuments({ actor: id });
+  if (acts) throw new ValidationFailed({ user: ["This person already has recorded activity, so the account can’t be deleted. Deactivate it instead; the history stays intact."] });
   const r = await db.collection("users").deleteOne({ _id: oid(id), system: { $ne: true } });
   if (!r.deletedCount) throw new NotFoundError("User not found");
 }
 
 // ---------- city vibes ----------
 /** Only a city vibe that was never sent for review can be deleted. Anything that went further stays on record. */
-export async function deleteDraftItem(db: Db, actor: Actor, id: string) {
+export interface Removed { itemId: string; publicId: string; title: string; cityName: string; categoryCode: string; history?: { action: string; at: Date; by: string; reason?: string }[] }
+
+export async function deleteDraftItem(db: Db, actor: Actor, id: string): Promise<Removed> {
   if (!["RESEARCHER", "SUPER_ADMIN"].includes(actor.role)) throw new ForbiddenError("Only a researcher can delete a draft");
   const item = await db.collection("city_vibe_items").findOne({ _id: oid(id) });
   if (!item) throw new NotFoundError("City Vibe not found");
@@ -79,26 +36,31 @@ export async function deleteDraftItem(db: Db, actor: Actor, id: string) {
   const sent = await db.collection("audit_logs").countDocuments({ itemId: item._id, action: { $nin: ["create", "edit"] } });
   const draft = await db.collection("city_vibe_revisions").findOne({ _id: item.draftRevisionId });
   if (sent || item.publishedRevisionId || draft?.approvalState !== "DRAFT") throw new ValidationFailed({ item: ["This city vibe has already been sent for review, so it can’t be deleted. Use Reject, Withdraw or Mark resolved instead."] });
+  const title = String((draft?.content as { title?: string } | undefined)?.title ?? "Untitled draft");
   await Promise.all([
     db.collection("city_vibe_revisions").deleteMany({ itemId: item._id }),
     db.collection("audit_logs").deleteMany({ itemId: item._id }),
+    db.collection("import_records").deleteMany({ itemId: String(item._id) }),
     db.collection("city_vibe_items").deleteOne({ _id: item._id }),
   ]);
+  return { itemId: String(item._id), publicId: String(item.publicId), title, cityName: String(item.cityName), categoryCode: String(item.categoryCode) };
 }
 
 /** Super admin only: remove a city vibe in any state, live ones included. The city vibe and its revisions are deleted so it leaves the customer app at once;
  *  the earlier audit entries stay, plus one "delete" entry that names the city vibe, so History still explains what happened. */
-export async function deleteAlert(db: Db, actor: Actor, id: string, now = new Date()) {
+export async function deleteAlert(db: Db, actor: Actor, id: string, now = new Date(), record = true): Promise<Removed> {
   if (actor.role !== "SUPER_ADMIN") throw new ForbiddenError("Only a super admin can delete a city vibe that has been sent for review");
   const item = await db.collection("city_vibe_items").findOne({ _id: oid(id) });
   if (!item) throw new NotFoundError("City Vibe not found");
   const rev = await db.collection("city_vibe_revisions").findOne({ _id: item.publishedRevisionId ?? item.draftRevisionId });
   const title = String((rev?.content as { title?: string } | undefined)?.title ?? "Untitled draft");
-  await db.collection("audit_logs").insertOne({ itemId: item._id, actor: actor.id, action: "delete", reason: `${item.publicId} · ${title}`, createdAt: now });
+  if (record) await db.collection("audit_logs").insertOne({ itemId: item._id, actor: actor.id, action: "delete", reason: `${item.publicId} · ${title}`, createdAt: now });
   await Promise.all([
     db.collection("city_vibe_revisions").deleteMany({ itemId: item._id }),
+    db.collection("import_records").deleteMany({ itemId: String(item._id) }),
     db.collection("city_vibe_items").deleteOne({ _id: item._id }),
   ]);
+  return { itemId: String(item._id), publicId: String(item.publicId), title, cityName: String(item.cityName), categoryCode: String(item.categoryCode) };
 }
 
 // ---------- automatic sources (official alert feeds) ----------
@@ -152,4 +114,29 @@ export async function deleteFeedSource(db: Db, actor: Actor, id: string) {
   if (used) throw new ValidationFailed({ source: [`${used} city vibe${used > 1 ? "s were" : " was"} already collected from this source, so it can’t be deleted. Turn it off instead.`] });
   const r = await db.collection("feed_sources").deleteOne({ _id: oid(id) });
   if (!r.deletedCount) throw new NotFoundError("Source not found");
+}
+
+/** Deletes several city vibes in one go and records ONE history entry for the whole action, listing each city vibe removed.
+ *  Super admins can remove any city vibe; anyone else only never-sent drafts. Ones that can't be deleted are skipped and counted. */
+export async function deleteManyItems(db: Db, actor: Actor, ids: string[], now = new Date()): Promise<{ removed: Removed[]; skipped: number }> {
+  const removed: Removed[] = [];
+  let skipped = 0;
+  const names = new Map((await db.collection("users").find({}, { projection: { name: 1 } }).toArray()).map((u) => [String(u._id), String(u.name)]));
+  for (const id of ids) {
+    try {
+      // What happened to this city vibe so far goes inside the one bulk entry, so nothing is lost and History stays a single line.
+      const before = ObjectId.isValid(id) ? await db.collection("audit_logs").find({ itemId: new ObjectId(id) }).sort({ createdAt: 1 }).toArray() : [];
+      const gone = actor.role === "SUPER_ADMIN" ? await deleteAlert(db, actor, id, now, false) : await deleteDraftItem(db, actor, id);
+      await db.collection("audit_logs").deleteMany({ itemId: new ObjectId(id) });
+      removed.push({ ...gone, history: before.map((l) => ({ action: String(l.action), at: l.createdAt as Date, by: names.get(String(l.actor)) ?? "System", ...(l.reason ? { reason: String(l.reason) } : {}) })) });
+    }
+    catch (e) { if (e instanceof ForbiddenError || e instanceof NotFoundError || e instanceof ValidationFailed) skipped++; else throw e; }
+  }
+  if (removed.length) {
+    await db.collection("audit_logs").insertOne({
+      actor: actor.id, action: "bulk_delete", createdAt: now, count: removed.length, reason: `Deleted ${removed.length} city vibe${removed.length === 1 ? "" : "s"} at once`,
+      cityNames: [...new Set(removed.map((r) => r.cityName))], items: removed,
+    });
+  }
+  return { removed, skipped };
 }

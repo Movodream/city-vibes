@@ -7,7 +7,7 @@ export interface CapAlert {
   stem: string;            // IN-1796969834811036: stable across updates, used as the source event ID
   sender: string; sent: Date; status: string; msgType: string; scope: string;
   references: string[];    // identifiers this alert replaces
-  language: string; category: string; event: string;
+  category: string; event: string;
   urgency: string; severity: string; certainty: string;
   effective: Date | null; onset: Date | null; expires: Date | null;
   headline: string; description: string; instruction: string;
@@ -37,7 +37,7 @@ export function parseCap(xml: string): CapAlert | null {
     identifier, stem: identifier.replace(/_\d+$/, ""), sender: one(xml, "sender"), sent,
     status: one(xml, "status"), msgType: one(xml, "msgType"), scope: one(xml, "scope"),
     references: one(xml, "references").split(/[\s,]+/).filter((r) => /^IN-/.test(r)),
-    language: one(xml, "language"), category: one(xml, "category"), event: one(xml, "event"),
+    category: one(xml, "category"), event: one(xml, "event"),
     urgency: one(xml, "urgency"), severity: one(xml, "severity"), certainty: one(xml, "certainty"),
     effective: date(one(xml, "effective")), onset: date(one(xml, "onset")), expires: date(one(xml, "expires")),
     headline: one(xml, "headline"), description: one(xml, "description"), instruction: one(xml, "instruction"),
@@ -86,16 +86,10 @@ export function capToDraft(a: CapAlert, city: { code: string; name: string; tz: 
     title: clip(`${a.event} warning for ${city.name}`, 70),
     flashText: clip(a.headline || `${a.event} likely in ${city.name}`, 150),
     description: clip([a.description || a.headline, a.areaDesc && `Area: ${a.areaDesc}`].filter(Boolean).join(" "), 1000),
-    actionText: clip(a.instruction, 300) || undefined, language: "en-IN",
     scope: "CITYWIDE", linkedLocationIds: [], impact: sev === "CRITICAL" || sev === "HIGH" ? "UNSAFE" : "DELAY", travelImpact: true,
-    incidentStart: start, expectedEnd: a.expires, timezone: city.tz,
+    incidentStart: start, expectedEnd: a.expires,
     windows: [{ start: windowStart < a.expires ? windowStart : start, end: a.expires }],
-    reviewDueAt: review, severity: sev, priority: PRIORITY[a.severity as keyof typeof PRIORITY] ?? "P2", audience: ["ALL"],
-    details: {
-      warning_id: a.identifier, hazard_type: a.event, affected_district: a.areaDesc, source_warning_level: `${a.severity} · ${a.urgency} · ${a.certainty}`,
-      observation_forecast_time: a.sent.toISOString(), source_expiry: a.expires.toISOString(), official_precautions: a.instruction,
-    },
-    evidence: [{ issuer: `NDMA SACHET / ${a.sender}`, url: capUrl, reference: a.identifier, observedAt: a.sent, expiresAt: a.expires }],
-    entryMode: "API",
+    reviewDueAt: review, severity: sev, priority: PRIORITY[a.severity as keyof typeof PRIORITY] ?? "P2",
+    details: {},
   };
 }

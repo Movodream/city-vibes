@@ -5,10 +5,9 @@ import { activeControls, isWithdrawn } from "./controls";
 
 export interface PublicItem {
   publicId: string; cityName: string; categoryCode: string; subtypeCode: string;
-  title: string; flashText: string; description: string; actionText?: string;
+  title: string; flashText: string; description: string;
   severity: string; priority: string; impact: string; state: "UPCOMING" | "ONGOING";
   incidentStart: string; expectedEnd: string | null; verifiedAt: string | null;
-  source: { issuer: string; url?: string; reference?: string }[];
   locations: string[]; windows: { start: string; end: string }[];
 }
 
@@ -20,11 +19,10 @@ function toPublic(item: ItemDoc, rev: RevisionDoc, now: Date): PublicItem {
   const c = rev.content as unknown as RevisionContent;
   return {
     publicId: item.publicId, cityName: item.cityName, categoryCode: c.categoryCode, subtypeCode: c.subtypeCode,
-    title: c.title, flashText: c.flashText, description: c.description, actionText: c.actionText,
+    title: c.title, flashText: c.flashText ?? "", description: c.description ?? "",
     severity: c.severity, priority: c.priority, impact: c.impact, state: displayState(c.incidentStart, now),
     incidentStart: new Date(c.incidentStart).toISOString(), expectedEnd: c.expectedEnd ? new Date(c.expectedEnd).toISOString() : null,
     verifiedAt: rev.verification.at ? rev.verification.at.toISOString() : null,
-    source: c.evidence.map((e) => ({ issuer: e.issuer, url: e.url, reference: e.reference })),
     locations: c.linkedLocationIds ?? [], windows: c.windows.map((w) => ({ start: new Date(w.start).toISOString(), end: new Date(w.end).toISOString() })),
   };
 }
@@ -34,7 +32,7 @@ function eligibleNow(item: ItemDoc, rev: RevisionDoc, now: Date) {
   return isEligible({
     publishedRevisionId: item.publishedRevisionId?.toString() ?? null, revisionId: rev._id.toString(),
     paused: item.liveControl.paused, withdrawn: item.liveControl.withdrawn, incidentStatus: item.liveControl.incidentStatus,
-    verifiedUntil: item.liveControl.verifiedUntil, sourceExpiresAt: c.evidence.map((e) => e.expiresAt).filter(Boolean).sort((a, b) => a!.getTime() - b!.getTime())[0] ?? null,
+    verifiedUntil: item.liveControl.verifiedUntil,
     expectedEnd: c.expectedEnd, windows: c.windows,
   }, now);
 }

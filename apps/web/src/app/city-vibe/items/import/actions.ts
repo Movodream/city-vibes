@@ -34,11 +34,11 @@ export async function importAction(_prev: ImportState, fd: FormData): Promise<Im
     if (!(file instanceof File) || file.size === 0) return { error: "Choose an Excel file first." };
     if (!/\.xlsx$/i.test(file.name)) return { error: "Use an Excel .xlsx file. In Excel, choose Save As → Excel Workbook." };
     if (file.size > MAX_BYTES) return { error: "The file is larger than 5 MB." };
-    const { sheet, headerRow, columns, rows } = await readSheet(Buffer.from(await file.arrayBuffer()));
+    const { sheet, headerRow, columns, rows } = await readSheet(Buffer.from(await file.arrayBuffer()), [...new Map(ctx.categories.flatMap((c) => c.fields).map((f) => [f.key, f])).values()]);
     const mapped = rows.map((r, i) => mapRow(r, i + 1, ctx));
     const dup = await findImported(db, mapped.filter((m) => !m.skip).map((m) => m.key));
     return { preview: { sheet, headerRow, columns, raw: JSON.stringify(rows), rows: mapped.map((m, i) => ({ fields: m.content ? describeRow(rows[i], m.content) : [],
-      n: m.n, ref: m.ref, cityName: m.cityName, categoryName: m.categoryName, title: m.title, todo: m.todo, guessed: m.guessed,
+      n: m.n, cityName: m.cityName, categoryName: m.categoryName, title: m.title, todo: m.todo, guessed: m.guessed,
       state: m.skip ? "skip" : dup.has(m.key) ? "duplicate" : "ready", reason: m.skip,
     })) } };
   } catch (e) {

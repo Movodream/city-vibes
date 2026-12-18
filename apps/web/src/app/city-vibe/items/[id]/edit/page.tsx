@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
-import { getPolicies, getDb, getCities, getSettings } from "@cv/db";
+import { getPolicies, getDb, getCities } from "@cv/db";
 import { requireUser } from "@/lib/session";
 import { loadItemOrNotFound } from "@/lib/alerts";
-import { CITY, toEditorDefaults } from "@/lib/alert-form";
+import { toEditorDefaults } from "@/lib/alert-form";
 import { statusOf, dims } from "@/lib/status";
 import { loadCategories } from "@/lib/categories";
 import { ItemEditor } from "@/components/item-editor";
@@ -21,10 +21,9 @@ export default async function EditItem({ params, searchParams }: { params: Promi
   const now = new Date();
   const d = dims(item, draft, statusOf(item, draft, published, now), now);
   const [docs, policies, categories] = await Promise.all([getCities(db), getPolicies(db), loadCategories(db)]);
-  const cities = docs.filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code)).map((c) => ({ code: c.code, name: c.name, tz: c.timezone }));
-  const tz = String((draft.content as Record<string, unknown>).timezone ?? CITY.tz);
+  const cities = docs.filter((c) => user.role === "SUPER_ADMIN" || user.cityNames.length === 0 || user.cityNames.includes(c.code)).map((c) => ({ code: c.code, name: c.name }));
   return (
-    <ItemEditor action={saveItem} cities={cities} categories={categories} languages={(await getSettings(db)).languages} defaults={toEditorDefaults(draft.content, categories, tz)} error={error} policies={Object.fromEntries(policies)} hidden={{ id, lockVersion: String(item.lockVersion) }}
+    <ItemEditor action={saveItem} cities={cities} categories={categories} defaults={toEditorDefaults(draft.content, categories)} error={error} policies={Object.fromEntries(policies)} hidden={{ id, lockVersion: String(item.lockVersion) }}
       title={`Edit ${item.publicId}`}
       statuses={{ approval: d.approval.label, verification: d.verification.label, publication: d.publication.label, incident: d.incident.label }}
       meta={{ createdBy: user.name, revision: `${draft.revisionNo} · ${d.approval.label}` }} />

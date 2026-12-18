@@ -75,6 +75,7 @@ export function ImportForm({ action }: { action: Action }) {
               <Input name="file" type="file" accept=".xlsx" required aria-label="Excel file" className="h-10 min-w-60 max-w-xl flex-1" />
               <Button variant={p ? "outline" : "default"} disabled={pending}>{pending ? "Reading file…" : "Read file"}</Button>
             </form>
+            <p className="mt-3 text-sm text-muted-foreground">Not sure how to set it up? <a href="/city-vibe/items/import/sample" download className="font-semibold text-brand-blue underline-offset-2 hover:underline">Download the sample Excel sheet</a>. It has a column for every field in the new city vibe form, two example rows and the values you can use.</p>
             <ErrorBar>{state.error}</ErrorBar>
           </div>
         </div>
@@ -119,7 +120,7 @@ export function ImportForm({ action }: { action: Action }) {
               <Table>
                 <TableHeader><TableRow><TableHead>Your column</TableHead><TableHead className="hidden sm:table-cell">First value</TableHead><TableHead>Saved as</TableHead><TableHead className="hidden lg:table-cell">How it is read</TableHead></TableRow></TableHeader>
                 <TableBody>
-                  {used.map((c) => { const s = FIELD_SPECS.find((x) => x.key === c.field)!; return (
+                  {used.map((c) => { const s = FIELD_SPECS.find((x) => x.key === c.field) ?? { to: "Category detail", rule: "Saved with the category’s details." }; return (
                     <TableRow key={c.letter}>
                       <TableCell className="whitespace-normal"><span className="mr-2 inline-grid size-6 place-items-center rounded-md bg-muted text-[11px] font-bold">{c.letter}</span><strong>{c.header}</strong></TableCell>
                       <TableCell className="hidden max-w-56 truncate text-xs text-muted-foreground sm:table-cell">{c.sample || "—"}</TableCell>
@@ -150,7 +151,7 @@ export function ImportForm({ action }: { action: Action }) {
                   <TableCell className="hidden text-muted-foreground sm:table-cell">{r.n}</TableCell>
                   <TableCell className="whitespace-normal">
                     <div className="font-semibold">{r.title || "—"}</div>
-                    <div className="text-xs text-muted-foreground">{r.cityName} · {r.categoryName}{r.ref ? ` · ${r.ref}` : ""}</div>
+                    <div className="text-xs text-muted-foreground">{r.cityName} · {r.categoryName}</div>
                     {r.guessed.length > 0 && <ul className="mt-1.5 grid gap-0.5 text-xs text-amber-800">{r.guessed.map((g) => <li key={g} className="flex gap-1.5"><LuTriangleAlert className="mt-0.5 shrink-0" />{g}</li>)}</ul>}
                     {r.fields.length > 0 && (
                       <details className="mt-1.5 text-xs">

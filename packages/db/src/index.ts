@@ -4,7 +4,6 @@ export * from "./password";
 export * from "./services";
 export * from "./feed";
 export * from "./users";
-export * from "./monitoring";
 export * from "./controls";
 export * from "./policies";
 export * from "./ingest";

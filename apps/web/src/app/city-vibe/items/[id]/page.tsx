@@ -40,7 +40,6 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
   const hasPending = Boolean(published && !draft._id.equals(published._id));
   const lc = item.liveControl, lock = item.lockVersion;
   const allow = (a: Action) => can(user.role, a);
-  const ev = c.evidence?.[0];
   const wins = (Array.isArray(c.windows) ? c.windows : []).map((w) => ({ start: new Date(w.start), end: new Date(w.end) }));
 
   const actorIds = [...new Set(history.map((h) => String(h.actor)))].filter((x) => ObjectId.isValid(x));
@@ -54,15 +53,25 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
   const step = published ? 3 : draft.approvalState === "REVIEW" ? (draft.verification.state === "VERIFIED" ? 2 : 1) : 0;
   const guidance = draft.approvalState === "REJECTED" ? "This city vibe was rejected and will not be shown."
     : published ? (live ? "Approved and showing to customers." : "Approved. It shows to customers during its display windows.")
-    : draft.approvalState === "REVIEW" ? (draft.verification.state === "VERIFIED" ? "The source is confirmed. A different person now approves it." : "A verifier must confirm the source is accurate first.")
+    : draft.approvalState === "REVIEW" ? (draft.verification.state === "VERIFIED" ? "It is confirmed as accurate. Now it can be approved." : "A verifier must confirm it is accurate first.")
     : draft.approvalState === "RETURNED" ? "Sent back for changes. Update it and submit again." : "Still a draft. Submit it when the details and source are complete.";
 
+  // What this person should do next, in plain words, based on their role and where the city vibe is.
+  const verified = draft.verification.state === "VERIFIED";
+  const pendingNote = hasPending && draft.approvalState === "REVIEW" ? " Customers still see the earlier version until this is approved." : "";
+  const next: string | null =
+    draft.approvalState === "REJECTED" ? null
+    : ["DRAFT", "RETURNED"].includes(draft.approvalState) ? (allow("submit") ? (draft.approvalState === "RETURNED" ? "Fix what was asked, then submit it again." : "Finish the details, then submit it for verification.") : "Waiting for a researcher to finish and submit it.")
+    : draft.approvalState === "REVIEW" && !verified ? (allow("verify") ? "Check the details. Choose \"It is accurate\" and how long it stays valid, or send it back." : "Waiting for a verifier to check it.") + pendingNote
+    : draft.approvalState === "REVIEW" ? (allow("approve") ? (highRisk && isMaker ? "This is high-risk, so a different person has to approve it." : "Approve it to schedule it for customers, or send it back.") : "Waiting for an approver to give the final sign-off.") + pendingNote
+    : live ? (allow("pause") || allow("withdraw") ? "It is live. Pause it or use Emergency stop if it is no longer correct." : "It is live. Nothing to do unless it changes.")
+    : published ? "Approved. It will show during its display windows." : null;
   const flow: React.ReactNode[] = [];
   if (allow("submit") && ["DRAFT", "RETURNED"].includes(draft.approvalState)) flow.push(<Direct key="s" id={id} lock={lock} action="submit" label="Submit for verification" primary />);
   if (draft.approvalState === "REVIEW" && allow("verify") && draft.verification.state !== "VERIFIED") {
-    flow.push(<Direct key="v" id={id} lock={lock} action="verify" label="Source is accurate" primary>
+    flow.push(<Direct key="v" id={id} lock={lock} action="verify" label="It is accurate" primary>
       <Field label="Valid for (hours)" hint="After this time the city vibe hides until someone checks it again."><Input name="hours" type="number" min={1} defaultValue={6} /></Field></Direct>);
-    flow.push(<WithReason key="vf" id={id} lock={lock} action="verify_fail" label="Source is not accurate" confirm="Mark as not accurate" />);
+    flow.push(<WithReason key="vf" id={id} lock={lock} action="verify_fail" label="It is not accurate" confirm="Mark as not accurate" />);
   }
   if (draft.approvalState === "REVIEW" && allow("approve")) {
     const blocked = highRisk && isMaker;
@@ -70,7 +79,7 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
     flow.push(<div key="a" className="grid gap-1.5">
       <Direct id={id} lock={lock} action="approve" label="Approve and schedule" revisionId={String(draft._id)} primary disabled={blocked || unverified} />
       {blocked ? <p className="text-xs text-amber-700">This is a high-risk city vibe, so a different person has to approve it.</p>
-        : unverified ? <p className="text-xs text-muted-foreground">Available after a verifier confirms the source.</p> : null}
+        : unverified ? <p className="text-xs text-muted-foreground">Available after a verifier confirms it is accurate.</p> : null}
     </div>);
   }
   if (draft.approvalState === "REVIEW" && allow("return")) flow.push(<WithReason key="r" id={id} lock={lock} action="return" label="Send back for changes" confirm="Send back" />);
@@ -81,7 +90,7 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
 
   return (
     <>
-      <PageHead title={String(c.title ?? "Untitled draft")} description={`${cityName(item.cityName)} · ${categoryName(item.categoryCode)} · version ${(published ?? draft).revisionNo}${c.externalRef ? ` · Reference ${String(c.externalRef)}` : ""}`}
+      <PageHead title={String(c.title ?? "Untitled draft")} description={`${cityName(item.cityName)} · ${categoryName(item.categoryCode)} · version ${(published ?? draft).revisionNo}`}
         actions={<>
           {canEdit && <Button asChild variant="outline"><Link href={`/city-vibe/items/${id}/edit`}>Edit</Link></Button>}
           {canEdit && !published && draft.approvalState === "DRAFT" && (
@@ -108,16 +117,16 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
           ))}
         </ol>
         <p className="mt-2 text-sm text-muted-foreground">{guidance}</p>
+        {next && <p className="mt-1.5 text-sm"><strong className="font-semibold">Your next step: </strong>{next}</p>}
       </Card>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(280px,1fr)]">
-        <div className="grid content-start gap-4">
+        <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
           <Card title="What customers will read">
             <div className="mb-2 flex flex-wrap items-center gap-2"><Tag tone={d.severity.tone}>{d.severity.label}</Tag><Tag tone="blue">{String(c.priority ?? "—")}</Tag><span className="text-xs text-muted-foreground">{categoryName(item.categoryCode)}{subtypeName ? ` · ${subtypeName}` : ""} · {c.linkedLocationIds?.length ? c.linkedLocationIds.join(", ") : upper(c.scope)}</span></div>
-            <div className="grid gap-3 text-sm">
-              <div><strong className="block text-xs text-muted-foreground">Short text</strong><p>{c.flashText}</p></div>
-              <div><strong className="block text-xs text-muted-foreground">Full description</strong><p>{c.description}</p></div>
-              {c.actionText && <div><strong className="block text-xs text-muted-foreground">What people should do</strong><p>{c.actionText}</p></div>}
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-3 text-sm">
+              {c.flashText && <div><strong className="block text-xs text-muted-foreground">Short description</strong><p>{c.flashText}</p></div>}
+              {c.description && <div><strong className="block text-xs text-muted-foreground">Full description</strong><p>{c.description}</p></div>}
             </div>
           </Card>
 
@@ -132,8 +141,7 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-lg border p-3 text-sm"><div className="text-xs font-semibold text-muted-foreground">Published (version {(published ?? draft).revisionNo})</div><p className="mt-1">{c.flashText}</p></div>
                 <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-3 text-sm"><div className="text-xs font-semibold text-muted-foreground">Proposed (version {draft.revisionNo})</div>
-                  <p className="mt-1">{diff(c.title, proposed.title)}</p><p className="mt-1">{diff(c.flashText, proposed.flashText)}</p>
-                  {proposed.actionText !== c.actionText && <p className="mt-1">{diff(c.actionText, proposed.actionText)}</p>}</div>
+                  <p className="mt-1">{diff(c.title, proposed.title)}</p><p className="mt-1">{diff(c.flashText, proposed.flashText)}</p></div>
               </div>
             </Card>
           )}
@@ -152,13 +160,9 @@ export default async function ItemDetail({ params, searchParams }: { params: Pro
           </Card>
         </div>
 
-        <div className="grid content-start gap-4">
+        <div className="grid grid-cols-[minmax(0,1fr)] content-start gap-4">
           {flow.length > 0 && <Card title="What to do next"><div className="grid gap-2.5">{flow}</div></Card>}
-          <Card title="Source">
-            <Row label="Issued by">{ev?.issuer ?? "—"}</Row>
-            <Row label="Reference">{ev?.reference ?? (ev?.url ? <a href={ev.url} target="_blank" rel="noopener noreferrer" className="text-sky-700 hover:underline">Open source ↗</a> : "—")}</Row>
-            {ev?.url && ev?.reference && <Row label="Official page"><a href={ev.url} target="_blank" rel="noopener noreferrer" className="text-sky-700 hover:underline">Open ↗</a></Row>}
-            <Row label="Published at">{hmz(ev?.observedAt)}</Row>
+          <Card title="Checks">
             <Row label="Checked until">{hmz(published ? lc.verifiedUntil : draft.verification.verifiedUntil)}</Row>
             <Row label="Re-check by">{hmz(c.reviewDueAt)}</Row>
           </Card>

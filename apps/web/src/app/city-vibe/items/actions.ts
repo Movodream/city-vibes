@@ -1,6 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
-import { getDb, createCity, deleteDraftItem, deleteAlert, NotFoundError, createDraft, editDraft, submit, verify, approve, returnOrReject, pause, resume, resolve, withdraw, getItemDetail, ConflictError, ForbiddenError, ValidationFailed } from "@cv/db";
+import { getDb, createCity, deleteDraftItem, deleteAlert, deleteManyItems, NotFoundError, createDraft, editDraft, submit, verify, approve, returnOrReject, pause, resume, resolve, withdraw, getItemDetail, ConflictError, ForbiddenError, ValidationFailed } from "@cv/db";
 import { TransitionError } from "@cv/domain";
 import { requireUser } from "@/lib/session";
 import { loadCategories } from "@/lib/categories";
@@ -8,8 +8,8 @@ import { parseItemForm } from "@/lib/alert-form";
 import { NEW_CITY } from "@/lib/city-option";
 
 const LABEL: Record<string, string> = {
-  title: "Headline", flashText: "Flash text", description: "Description", subtypeCode: "Subtype", incidentStart: "Incident start", reviewDueAt: "Review due",
-  windows: "Display windows", expectedEnd: "Expected end", "evidence.expiresAt": "Source expiry", "evidence.issuer": "Issuer", "evidence.observedAt": "Published / observed at", evidence: "Evidence", linkedLocationIds: "Locations",
+  title: "Headline", flashText: "Short description", description: "Full description", subtypeCode: "Subtype", incidentStart: "Incident start", reviewDueAt: "Review due",
+  windows: "Start and end time (the end must be after the start)", expectedEnd: "Expected end", linkedLocationIds: "Locations",
   expectedEndReason: "Expected end reason", cityName: "City", categoryCode: "Category",
 };
 const msgOf = (e: ValidationFailed) => {
@@ -122,4 +122,20 @@ export async function deleteDraft(formData: FormData) {
     throw e;
   }
   redirect(back || "/city-vibe/items");
+}
+
+/** Delete several city vibes the user ticked. A super admin can delete any; a researcher only drafts never sent for review. Each failure is skipped and counted. */
+export async function deleteManyAlerts(formData: FormData) {
+  const user = await requireUser();
+  const ids = [...new Set(formData.getAll("ids").map(String))].slice(0, 200);
+  const from = String(formData.get("from") ?? "");
+  const back = from.startsWith("/city-vibe/") && !from.startsWith("//") ? from : "/city-vibe/items";
+  const to = (k: "ok" | "error", m: string) => `${back}${back.includes("?") ? "&" : "?"}${k}=${encodeURIComponent(m)}`;
+  if (ids.length === 0) redirect(to("error", "Nothing was selected."));
+  const db = await getDb();
+  const { removed, skipped } = await deleteManyItems(db, user, ids);
+  const done = removed.length;
+  const noun = (n: number) => `${n} city vibe${n === 1 ? "" : "s"}`;
+  if (done === 0) redirect(to("error", `Nothing was deleted. ${noun(skipped)} ${skipped === 1 ? "has" : "have"} already been sent for review, so can’t be deleted.`));
+  redirect(to("ok", `Deleted ${noun(done)}.${skipped ? ` Skipped ${noun(skipped)} that can’t be deleted.` : ""}`));
 }

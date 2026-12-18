@@ -9,14 +9,13 @@ export interface EligibilityInput {
   withdrawn: boolean;
   incidentStatus: IncidentStatus;
   verifiedUntil: Date | null;
-  sourceExpiresAt: Date | null;
   expectedEnd: Date | null;
   windows: TimeWindow[];
 }
 
 export type Hidden =
   | "NOT_PUBLISHED_REVISION" | "PAUSED" | "WITHDRAWN" | "RESOLVED" | "STALE"
-  | "SOURCE_EXPIRED" | "PAST_EXPECTED_END" | "OUTSIDE_WINDOW";
+  | "PAST_EXPECTED_END" | "OUTSIDE_WINDOW";
 
 export function explainEligibility(i: EligibilityInput, now: Date): { eligible: true } | { eligible: false; reason: Hidden } {
   const t = now.getTime();
@@ -25,7 +24,6 @@ export function explainEligibility(i: EligibilityInput, now: Date): { eligible: 
   if (i.withdrawn) return { eligible: false, reason: "WITHDRAWN" };
   if (i.incidentStatus === "RESOLVED" || i.incidentStatus === "CANCELLED") return { eligible: false, reason: "RESOLVED" };
   if (!i.verifiedUntil || t >= i.verifiedUntil.getTime()) return { eligible: false, reason: "STALE" };
-  if (i.sourceExpiresAt && t >= i.sourceExpiresAt.getTime()) return { eligible: false, reason: "SOURCE_EXPIRED" };
   if (i.expectedEnd && t >= i.expectedEnd.getTime()) return { eligible: false, reason: "PAST_EXPECTED_END" };
   if (!inWindow(i.windows, now)) return { eligible: false, reason: "OUTSIDE_WINDOW" };
   return { eligible: true };

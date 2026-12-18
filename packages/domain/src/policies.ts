@@ -11,7 +11,6 @@ export type PolicyIcon = (typeof ICON_KEYS)[number];
 export const EXPIRY_POLICIES = {
   EVENT_END: "Event end time",
   OFFER_VALIDITY: "Offer validity end",
-  SOURCE_EXPIRY: "Official source expiry",
   REVIEW_DEADLINE: "Review deadline and explicit incident status",
 } as const;
 export type ExpiryPolicy = keyof typeof EXPIRY_POLICIES;
@@ -24,7 +23,7 @@ export const URGENCY_LEVELS = ["P0", "P1", "P2", "P3"] as const;
 export const policySchema = z.object({
   categoryCode: z.string().min(1),
   icon: z.enum(ICON_KEYS),
-  expiry: z.enum(Object.keys(EXPIRY_POLICIES) as [ExpiryPolicy, ...ExpiryPolicy[]]),
+  expiry: z.preprocess((v) => (v === "SOURCE_EXPIRY" ? "REVIEW_DEADLINE" : v), z.enum(Object.keys(EXPIRY_POLICIES) as [ExpiryPolicy, ...ExpiryPolicy[]])),
   verification: z.enum(["STANDARD", "STRICT"]),
   urgency: z.enum(URGENCY_LEVELS),
   /** How long a verification stays fresh, and the default review deadline for new items. */
@@ -39,7 +38,7 @@ export const DEFAULT_POLICIES: CategoryPolicy[] = [
   P("EVENTS", "events", "EVENT_END", "STANDARD", "P3", 240),
   P("SALES", "sales", "OFFER_VALIDITY", "STANDARD", "P3", 1440),
   P("TRAFFIC", "traffic", "REVIEW_DEADLINE", "STANDARD", "P2", 30),
-  P("WEATHER", "weather", "SOURCE_EXPIRY", "STANDARD", "P2", 360),
+  P("WEATHER", "weather", "REVIEW_DEADLINE", "STANDARD", "P2", 360),
   P("TRANSIT", "transit", "REVIEW_DEADLINE", "STANDARD", "P2", 30),
   P("CIVIC", "civic", "REVIEW_DEADLINE", "STRICT", "P1", 120),
   P("SECURITY", "security", "REVIEW_DEADLINE", "STRICT", "P1", 60),
@@ -49,11 +48,9 @@ export const defaultPolicy = (code: string): CategoryPolicy =>
   DEFAULT_POLICIES.find((p) => p.categoryCode === code) ?? P(code, "items", "REVIEW_DEADLINE", "STANDARD", "P3", 240);
 
 /** Fields a category's expiry policy requires before an item can be submitted. Keys match the editor's field names. */
-export function policyIssues(c: { expectedEnd?: Date | null; reviewDueAt?: Date; evidence?: { expiresAt?: Date | null }[] }, policy: CategoryPolicy): Record<string, string[]> {
+export function policyIssues(c: { expectedEnd?: Date | null; reviewDueAt?: Date }, policy: CategoryPolicy): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  if ((policy.expiry === "EVENT_END" || policy.expiry === "OFFER_VALIDITY") && !c.expectedEnd)
-    out.expectedEnd = [policy.expiry === "OFFER_VALIDITY" ? "This category ends at the offer validity end; set the expected end" : "This category ends at the event end; set the expected end"];
-  if (policy.expiry === "SOURCE_EXPIRY" && !(c.evidence ?? []).some((e) => e.expiresAt))
-    out["evidence.expiresAt"] = ["This category follows the official source expiry; enter when the source warning expires"];
+  if (policy.expiry === "OFFER_VALIDITY" && !c.expectedEnd)
+    out.expectedEnd = ["This category ends at the offer validity end; set the expected end"];
   return out;
 }

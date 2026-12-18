@@ -24,7 +24,7 @@ const GO_LIVE = [
   { name: "Ahmedabad", state: "Gujarat", lat: 23.0225, lon: 72.5714 },
 ];
 for (const c of GO_LIVE) {
-  await db.collection("cities").updateOne({ name: c.name }, { $setOnInsert: { ...c, country: "IN", timezone: "Asia/Kolkata", createdAt: now } }, { upsert: true });
+  await db.collection("cities").updateOne({ name: c.name }, { $setOnInsert: { ...c, country: "IN", createdAt: now } }, { upsert: true });
 }
 const codes = GO_LIVE.map((c) => c.name);
 

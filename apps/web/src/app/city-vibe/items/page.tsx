@@ -7,18 +7,20 @@ import { requireUser } from "@/lib/session";
 import { loadAlertRows } from "@/lib/alerts";
 import { dims } from "@/lib/status";
 import { cityName, hmz } from "@/lib/format";
-import { Card, ErrorBar, Kpi, PageHead, Tag, Empty, FilterBar } from "@/components/kit";
+import { Card, ErrorBar, OkBar, Kpi, PageHead, Tag, Empty, FilterBar } from "@/components/kit";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { listColumns, detailText, subtypeCode } from "@/lib/item-fields";
 import { AlertActions } from "@/components/alert-actions";
+import { BulkBar, RowBox, SelectAllBox } from "@/components/bulk-delete";
+import { deleteManyAlerts } from "./actions";
 import { Pager } from "@/components/pager";
 import { paging, slicePage } from "@/lib/paginate";
 import { FilterSearch, FilterSelect } from "@/components/filters";
 
 const PUB = ["Live", "Scheduled", "Unpublished", "Paused", "Ended", "Re-verify"];
 
-export default async function Items({ searchParams }: { searchParams: Promise<{ q?: string; city?: string; cat?: string; pub?: string; sub?: string; error?: string; page?: string; size?: string }> }) {
+export default async function Items({ searchParams }: { searchParams: Promise<{ ok?: string; q?: string; city?: string; cat?: string; pub?: string; sub?: string; error?: string; page?: string; size?: string }> }) {
   const sp = await searchParams;
   const { q = "", city = "", cat = "", pub = "", sub = "" } = sp;
   const user = await requireUser();
@@ -37,12 +39,19 @@ export default async function Items({ searchParams }: { searchParams: Promise<{ 
   const base = catDef ? `/city-vibe/items?cat=${catDef.code}` : "";
 
   const canCreate = ["RESEARCHER", "SUPER_ADMIN"].includes(user.role);
+  const isSuper = user.role === "SUPER_ADMIN";
+  const canTick = (r: (typeof all)[number]) => isSuper || (user.role === "RESEARCHER" && r.draft.approvalState === "DRAFT" && !r.item.publishedRevisionId);
+  const pageRows = slicePage(rows, pg);
+  const anyTick = pageRows.some(({ r }) => canTick(r));
+  const keep = new URLSearchParams(Object.entries(sp).filter(([k, v]) => v && k !== "error" && k !== "ok") as [string, string][]).toString();
+  const backTo = `/city-vibe/items${keep ? `?${keep}` : ""}`;
   const H = { md: "hidden md:table-cell", lg: "hidden lg:table-cell", xl: "hidden xl:table-cell" };
   return (
     <>
       <PageHead title={catDef ? catDef.name : "City Vibes"} description={catDef ? "Every city vibe in this category, with the details that matter for it." : "Every city vibe across all categories. Use the filters to narrow the list."}
         actions={canCreate ? <><Button asChild variant="outline"><Link href="/city-vibe/items/import">Import from Excel</Link></Button><Button asChild variant="default"><Link href={catDef ? `/city-vibe/items/new?cat=${catDef.code}` : "/city-vibe/items/new"}>{catDef ? `+ New ${catDef.name.toLowerCase()} city vibe` : "+ New city vibe"}</Link></Button></> : undefined} />
       <ErrorBar>{sp.error}</ErrorBar>
+      <OkBar>{sp.ok}</OkBar>
       {all.capped && <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Showing the newest 1,000 city vibes. Search or use the filters to find older ones.</p>}
       {catDef && (
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -73,11 +82,14 @@ export default async function Items({ searchParams }: { searchParams: Promise<{ 
         {rows.length === 0 ? (
           <Empty title={all.length ? "No city vibes match these filters" : "No city vibes yet"}>{all.length ? "Clear a filter to see more." : canCreate ? "Create the first city vibe, or wait for the automated inbox to find one." : "City Vibes will appear here once they are created."}</Empty>
         ) : (
+          <>
+          {anyTick && <BulkBar action={deleteManyAlerts} from={backTo} total={pageRows.filter(({ r }) => canTick(r)).length} everything={isSuper} />}
           <Table>
-            <TableHeader><TableRow><TableHead className="w-px" /><TableHead>City Vibes ID</TableHead>
+            <TableHeader><TableRow>{anyTick && <TableHead className="w-px pr-0"><SelectAllBox /></TableHead>}<TableHead className="w-px" /><TableHead>City Vibes ID</TableHead>
               <TableHead>City Vibe</TableHead><TableHead className={H.md}>City</TableHead>{cols.map((c) => <TableHead key={c.key} className={H.lg}>{c.label}</TableHead>)}<TableHead className="hidden sm:table-cell">Severity</TableHead><TableHead className={H.lg}>Verification</TableHead>{!catDef && <TableHead className={H.lg}>Approval</TableHead>}<TableHead className={H.xl}>Incident</TableHead><TableHead>Status</TableHead><TableHead className={H.md}>Check by</TableHead></TableRow></TableHeader>
-            <TableBody>{slicePage(rows, pg).map(({ r, d }) => (
+            <TableBody>{pageRows.map(({ r, d }) => (
               <TableRow key={String(r.item._id)}>
+                {anyTick && <TableCell className="pr-0">{canTick(r) ? <RowBox id={String(r.item._id)} label={String(r.shown.title ?? r.item.publicId)} /> : null}</TableCell>}
                 <TableCell><AlertActions row={r} role={user.role} now={now} back={`/city-vibe/items${sp.cat ? `?cat=${sp.cat}` : ""}`} /></TableCell>
                 <TableCell className="font-mono text-xs font-semibold text-slate-700"><Link className="hover:underline" href={`/city-vibe/items/${r.item._id}`}>{r.item.publicId}</Link></TableCell>
                 <TableCell className="min-w-36 whitespace-normal"><Link className="font-semibold text-sky-700 hover:underline" href={`/city-vibe/items/${r.item._id}`}>{String(r.shown.title ?? "Untitled draft")}</Link><div className="text-xs text-muted-foreground">{categoryName(r.item.categoryCode)}</div></TableCell>
@@ -89,6 +101,7 @@ export default async function Items({ searchParams }: { searchParams: Promise<{ 
                 
               </TableRow>))}</TableBody>
           </Table>
+          </>
         )}
         <Pager p={pg} noun="city vibes" />
       </Card>
